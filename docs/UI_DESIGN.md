@@ -171,3 +171,14 @@ Thai-first, English-ready. Format currency as THB. Do not rely on color alone fo
 AppScaffold, PrimaryActionBar, ProductUrlInput, ProductFactCard, CreativeConceptCard, EditableComponentCard, CharacterReferenceCard, StoryboardSceneCard, ReferenceAssetGrid, CostBreakdownCard, WalletBalanceCard, TopUpAmountSelector, PaymentMethodSelector, TransactionListTile, SceneGenerationStatusCard, EmptyState, ErrorState and LoadingState.
 
 Keep widgets presentation-focused. Use Riverpod for state and typed domain models. Never place wallet calculations or provider API calls inside UI widgets.
+
+
+## Asset Library — updated requirements
+
+The navigation item is **คลัง Assets** (not only Character Library). It contains reusable assets grouped and filterable by Character, Scene/Environment, Style and Props. Each card shows a preview, name, type, version, last-used/project count, and actions to preview, edit, duplicate, archive/delete, or reuse in the current project. Product references remain linked to the correct product/project unless the user explicitly reuses a verified matching product asset.
+
+### Personal Character from a face photo
+Include an optional upload area on the Asset Library screen. Show a local preview, image requirements, a permission/consent checkbox, and a short explanation of processing, provider sharing, retention and deletion. The user can create a personal character from their own face or a person whose image they are authorized to use. Never upload/process until both consent and price confirmation are complete. The resulting character should be saved as a reusable Character asset with multiple reference views when supported, not represented as a single universal sprite/sheet.
+
+### Price confirmation for every paid action
+Before any paid Asset action (create, regenerate, upscale, transform) show a confirmation modal/screen with: action name, asset type, quantity/output count, provider/model or quality where relevant, itemized price, Wallet balance, estimated remaining balance, and cancel/confirm actions. The UI must clearly label mock prices in the prototype. Reusing an already-created asset should be free unless a billable transformation is required. Video confirmation continues to show scene-by-scene cost, other costs, total estimate and Wallet balance.
