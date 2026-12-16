@@ -182,3 +182,24 @@ Include an optional upload area on the Asset Library screen. Show a local previe
 
 ### Price confirmation for every paid action
 Before any paid Asset action (create, regenerate, upscale, transform) show a confirmation modal/screen with: action name, asset type, quantity/output count, provider/model or quality where relevant, itemized price, Wallet balance, estimated remaining balance, and cancel/confirm actions. The UI must clearly label mock prices in the prototype. Reusing an already-created asset should be free unless a billable transformation is required. Video confirmation continues to show scene-by-scene cost, other costs, total estimate and Wallet balance.
+
+
+## 8. Simplified creation flow — revised
+The app opens directly on **Product Input**, not a Home/Dashboard. Product Input contains the product URL, optional brief, video format and an optional character-face selector:
+- **AI designs the face** (default; no upload required);
+- **Use my face / authorized person's face** (upload + explicit consent);
+- **Reuse saved Character**.
+
+The Product Input primary button is **สร้าง Creative Preview**. It goes directly to Creative Preview; do not show a separate Product Analysis screen.
+
+Creative Preview is a single consolidated screen containing:
+1. Creative concept, audience, character, visual style, hook/script and audio direction.
+2. Storyboard scenes with per-scene edit actions.
+3. Reference Asset previews for Product, Character, Scene/Environment, Style and Props.
+4. Optional save-to-library control for reusable Character, Scene and Style assets.
+5. The **Cost Estimate card as the final content card**, after all preview content. It shows itemized scene/video and asset costs, total estimate, current Wallet balance and estimated remaining balance.
+6. A sticky primary CTA labeled exactly **ยืนยันและเริ่ม Generate**.
+
+Do not create a separate References screen, separate cost confirmation screen, or an extra “approve creative plan” step. User approval and price approval happen together through the single primary CTA. Wallet and Projects remain secondary navigation items. Generation Progress and Result remain separate status/output screens.
+
+**Billing safety:** the preview can show proposed/reference preview cards, but no paid image/reference generation, transformation or video API may be called until the user confirms the displayed estimate. The backend then atomically reserves the estimate before provider submission. This keeps the one-screen review experience without hidden charges.
