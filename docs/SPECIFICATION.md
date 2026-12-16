@@ -248,3 +248,29 @@ Authentication; Home/Projects; Create Project; Product Analysis/manual fallback;
 ## 15. MVP exclusions
 
 Do not build creator marketplace, complex timeline editor, guaranteed conversion prediction, auto-publishing, user-supplied provider keys, token packs or subscriptions in MVP. Keep architecture extensible without implementing these prematurely.
+
+
+## 16. Asset Library and personal-character creation
+
+### My Asset Library
+Provide a persistent, user-owned asset library across projects. Asset categories:
+- **Character:** reusable identity/persona references. A character may contain multiple reference views (face, front, side, outfit/full-body) and metadata; do not assume a single generated image is a complete character sheet.
+- **Scene / Environment:** reusable locations, room layouts and background references.
+- **Style:** visual treatment, lighting, palette, camera/composition references.
+- **Props:** reusable non-product objects and set dressing.
+- **Product references:** project-scoped by default; reuse only when the product identity is the same and the user confirms.
+
+Each asset must support preview, rename, version history, duplicate, archive/delete, project reuse and ownership checks. Reusing an existing stored asset must not trigger a new image-generation charge unless the system must transform or regenerate it. Clearly disclose any such charge before execution.
+
+### Create a character from the user's own face
+Offer an optional flow to upload one or more face photos and create a reusable personal character. Require an explicit declaration that the user owns the image or has permission from the depicted person, plus explicit consent for processing. Explain intended use, retention/deletion controls and whether a third-party provider receives the image before upload. Do not generate from a face image until the user confirms the paid price and consent. Apply provider policy and applicable privacy/biometric-data requirements; provide a way to delete source photos and derived character assets subject to legally required retention and provider limitations. Do not use uploaded face data to train models unless separately and explicitly consented.
+
+### Asset pricing and approval
+Every billable asset action (create, regenerate, upscale, transform) must show an itemized estimate, wallet balance and estimated remaining balance before confirmation. The backend must reserve funds atomically before calling the provider. Reuse of an existing asset is free unless a billable transformation is required. Prices in prototypes are mock values and must not be presented as production pricing.
+
+### Acceptance criteria
+- User can filter and browse saved Character, Scene, Style and Prop assets.
+- User can reuse an owned asset in another project without regenerating it.
+- User can optionally upload their own face image to create a personal character after consent and price confirmation.
+- Source image and derived character have ownership, visibility, deletion and retention controls.
+- Every paid asset action shows price and requires explicit confirmation before provider submission.
