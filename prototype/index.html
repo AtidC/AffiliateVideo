@@ -22,7 +22,7 @@
 <div style="margin-top:18px"><label class="inputlabel">รูปแบบวิดีโอ</label><div class="row wrap"><button class="btn small">9:16 · TikTok / Reels</button><button class="btn small ghost">1:1 · Square</button></div></div>
 <p class="tiny" style="margin-top:16px">การวิเคราะห์สินค้าและคิดไอเดียฟรี · ยังไม่มีการเรียก Image / Video Generation API ที่มีค่าใช้จ่าย</p>
 </div>
-<div class="sticky"><span class="tiny">ไม่ต้องผ่านหน้า Product Analysis</span><button class="btn" id="previewBtn">สร้าง Creative Preview →</button></div>
+<div class="sticky"><span class="tiny">ไม่มีหน้าวิเคราะห์สินค้าแยกต่างหาก</span><button class="btn" id="previewBtn">สร้าง Creative Preview →</button></div>
 </section>
 <section class="screen" id="creative">
 <div class="eyebrow">CREATIVE PREVIEW</div><h1 class="heading">ตรวจสอบไอเดียและภาพอ้างอิง</h1><p class="sub">Creative Plan, Character, Scene, Style และ Reference Assets แสดงรวมอยู่ในหน้านี้ แก้ไขเฉพาะส่วนที่ต้องการได้เลย</p>
@@ -38,14 +38,14 @@
 <div class="scene"><div class="sceneart">🌤️</div><div><span class="status">SCENE 01 · HOOK</span><h4>เริ่มต้นเช้าวันใหม่</h4><p class="tiny">ตัวละครเปิดม่าน แสงเช้าส่องเข้ามา · Medium close-up · Slow push-in</p></div><button class="btn small ghost" data-edit="scene1">แก้ Scene</button></div>
 <div class="scene"><div class="sceneart">🧴</div><div><span class="status">SCENE 02 · PRODUCT</span><h4>ช่วงเวลาที่ดูแลตัวเอง</h4><p class="tiny">Product close-up ตัวละครหยิบผลิตภัณฑ์ · Gentle pan</p></div><button class="btn small ghost" data-edit="scene2">แก้ Scene</button></div>
 <div class="scene"><div class="sceneart">☀️</div><div><span class="status">SCENE 03 · CTA</span><h4>ชวนเริ่ม Routine ของตัวเอง</h4><p class="tiny">ตัวละครยิ้มให้กล้อง วางผลิตภัณฑ์ในเฟรม · Medium shot</p></div><button class="btn small ghost" data-edit="scene3">แก้ Scene</button></div></div>
-<div style="margin-top:24px"><div class="row between"><h3>Reference Assets</h3><span class="tiny">เตรียมใน Creative Preview</span></div><div class="assetgrid">
+<div style="margin-top:24px"><div class="row between"><h3>Reference Assets</h3><span class="tiny">แสดงใน Creative Preview</span></div><div class="assetgrid">
 <div class="asset"><div class="assetpic">🧴</div><strong>Product</strong><p>ภาพสินค้าจริง</p><span class="status">พร้อมใช้</span></div>
 <div class="asset"><div class="assetpic">👩🏻</div><strong>Character</strong><p>ใบหน้าและมุมอ้างอิง</p><span class="status">พร้อมใช้</span></div>
 <div class="asset"><div class="assetpic">🪟</div><strong>Scene</strong><p>Morning Bedroom</p><span class="status">พร้อมใช้</span></div>
 <div class="asset"><div class="assetpic">🎞️</div><strong>Style</strong><p>Warm Lifestyle</p><span class="status">พร้อมใช้</span></div>
 <div class="asset"><div class="assetpic">🪞</div><strong>Props</strong><p>โต๊ะ / กระจก / ของประกอบฉาก</p><span class="status">พร้อมใช้</span></div>
 </div><div class="card"><label class="consent"><input type="checkbox" id="saveAssets"> บันทึก Character, Scene และ Style ไว้ในคลัง Assets เพื่อใช้ซ้ำในโปรเจกต์ถัดไป</label><p class="tiny">การใช้ Asset ที่บันทึกไว้ซ้ำไม่คิดค่า Generate ใหม่ หากต้องสร้างหรือแก้ไข Asset เพิ่ม ระบบจะแจ้งราคาและขออนุมัติก่อน</p></div></div>
-<div class="card" style="margin-top:20px"><div class="row between"><h3>ประมาณการค่าใช้จ่าย</h3><span class="status">แสดงก่อนยืนยัน</span></div><p class="tiny">ตัวเลขตัวอย่างสำหรับ Prototype เท่านั้น · ราคาจริงคำนวณจาก Provider และอัตราแลกเปลี่ยน ณ เวลาทำรายการ</p>
+<div class="card" style="margin-top:20px"><div class="row between"><h3>ประมาณการค่าใช้จ่าย</h3><span class="status">แสดงก่อนยืนยัน</span></div><p class="tiny">ภาพ Reference ใน Prototype เป็นตัวอย่าง UI ยังไม่ได้ Generate จริง · ตัวเลขราคาเป็นข้อมูลจำลอง ราคาจริงคำนวณจาก Provider และอัตราแลกเปลี่ยน ณ เวลาทำรายการ</p>
 <div class="costrow"><span>Video Generation · 3 Scenes · 1080p</span><b>฿102.00</b></div><div class="costrow"><span>Reference Assets / Image / Audio</span><b>฿8.00</b></div><div class="costrow total"><span>ยอดประมาณการทั้งหมด</span><span>฿110.00</span></div><div class="costrow"><span>Wallet Balance</span><b id="previewBalance">฿250.00</b></div><div class="costrow"><span>คงเหลือหลัง Generate (ประมาณ)</span><b id="previewRemaining">฿140.00</b></div><p class="tiny">ระบบจะ Reserve เงินหลังคุณยืนยันเท่านั้น หากต้นทุนจริงสูงกว่าราคาที่อนุมัติ ต้องขออนุมัติใหม่ก่อนหักเพิ่ม</p></div>
 <div class="sticky"><div><div class="tiny">ยอดประมาณการ ฿110.00</div><b id="walletSummary">Wallet ฿250.00</b></div><button class="btn" id="generateBtn">ยืนยันและเริ่ม Generate</button></div>
 </section>
