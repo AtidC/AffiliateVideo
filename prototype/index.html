@@ -22,7 +22,7 @@
  </nav></div>
  <div><div class="navlabel">CREATE</div><nav class="nav">
   <button data-go="product"><span class="ico">＋</span>สร้างวิดีโอใหม่</button>
-  <button data-go="references"><span class="ico">▧</span>คลังตัวละคร</button>
+  <button data-go="references"><span class="ico">▧</span>คลัง Assets</button>
  </nav></div>
  <div class="sidebottom"><small>ยอดเงินคงเหลือ</small><div class="balance" id="sideBalance">฿250.00</div><button class="btn small full" data-go="wallet">เติมเงินเข้ากระเป๋า +</button></div>
  <div class="tiny" style="padding:0 10px">Prototype v0.1 · Demo data</div>
@@ -88,15 +88,33 @@
 </section>
 
 <section class="screen" id="references">
- <div class="steps"><div class="step done"><b>✓</b>สินค้า</div><div class="step done"><b>✓</b>Creative</div><div class="step current"><b>3</b>References</div><div class="step"><b>4</b>Generate</div><div class="step"><b>5</b>Result</div></div>
- <div class="eyebrow">REFERENCE ASSETS</div><h1 class="heading">ตรวจภาพอ้างอิงก่อนสร้างวิดีโอ</h1><p class="sub">AI จะใช้ภาพเหล่านี้เป็น Reference สำหรับ Reference-to-Video เพื่อรักษาหน้าตาและสไตล์ให้ต่อเนื่อง</p>
- <div class="assetgrid">
-  <div class="asset"><div class="assetpic">🧴</div><strong>Product Reference</strong><p>ภาพผลิตภัณฑ์ · ใช้ทุก Scene</p><span class="status">พร้อมใช้</span></div>
-  <div class="asset"><div class="assetpic">👩🏻</div><strong>Character Reference</strong><p>ตัวละครหลัก · Character v1</p><span class="status">พร้อมใช้</span></div>
-  <div class="asset"><div class="assetpic">🪟</div><strong>Environment</strong><p>ห้องนอนแสงเช้า</p><span class="status">พร้อมใช้</span></div>
+ <div class="steps"><div class="step done"><b>✓</b>สินค้า</div><div class="step done"><b>✓</b>Creative</div><div class="step current"><b>3</b>Assets</div><div class="step"><b>4</b>Generate</div><div class="step"><b>5</b>Result</div></div>
+ <div class="eyebrow">MY ASSET LIBRARY</div><h1 class="heading">คลัง Assets ของฉัน</h1><p class="sub">เก็บ Character, Scene และ Style ไว้ใช้ซ้ำในโปรเจกต์อื่นได้ ไม่ต้องเริ่มสร้างใหม่ทุกครั้ง</p>
+ <div class="card" style="margin-bottom:16px">
+  <div class="row between"><strong>สร้าง Character จากรูปของคุณ</strong><span class="tag">PERSONAL CHARACTER</span></div>
+  <p class="tiny">อัปโหลดรูปใบหน้าที่คุณมีสิทธิ์ใช้ เพื่อสร้างตัวละครอ้างอิงสำหรับวิดีโอ โดยคุณเป็นผู้ควบคุมการนำไปใช้</p>
+  <div class="row" style="align-items:flex-start;flex-wrap:wrap;margin-top:12px">
+   <div style="width:82px;height:82px;border-radius:13px;background:#f1f3ec;display:grid;place-items:center;font-size:30px" id="selfiePreview">🙂</div>
+   <div style="flex:1;min-width:180px"><label class="inputlabel" for="selfieFile">เลือกรูปใบหน้า</label><input class="field" id="selfieFile" type="file" accept="image/*"><div class="tiny" style="margin-top:6px">แนะนำภาพหน้าตรง แสงชัด ไม่มีฟิลเตอร์หนัก</div></div>
+  </div>
+  <label class="tiny" style="display:flex;gap:8px;align-items:flex-start;margin-top:12px"><input type="checkbox" id="selfieConsent"> ฉันยืนยันว่าเป็นเจ้าของภาพหรือได้รับอนุญาตจากบุคคลในภาพ และยินยอมให้ประมวลผลเพื่อสร้าง Character</label>
+  <div class="row between" style="margin-top:12px;flex-wrap:wrap"><span class="tiny">ค่าประมวลผลตัวอย่าง ฿12.00 / ครั้ง</span><button class="btn small" id="createSelfieCharacter">สร้าง Character จากรูป →</button></div>
  </div>
- <div class="card" style="margin-top:16px"><div class="row between"><strong>การตั้งค่า Video Generation</strong><span class="tag">R2V</span></div><div class="fact"><b>Generation mode</b><span>Reference-to-Video</span></div><div class="fact"><b>Resolution</b><span>1080p</span></div><div class="fact"><b>Aspect ratio</b><span>9:16 Vertical</span></div><div class="fact"><b>Scenes</b><span>3 Scenes · 15 sec</span></div><p class="tiny" style="margin-bottom:0">* ตัวอย่างนี้จำลองหน้าจอเท่านั้น ยังไม่ได้เชื่อมต่อ Higgsfield API หรือสร้างไฟล์ภาพจริง</p></div>
- <div class="stickybar"><button class="btn ghost" data-go="creative">← กลับไปแก้ Creative</button><button class="btn" data-go="confirm">ตรวจสอบค่าใช้จ่าย →</button></div>
+ <div class="sectionhead"><h3>Assets ที่บันทึกไว้</h3><button class="btn small ghost" id="newAssetBtn">＋ สร้าง Asset ใหม่</button></div>
+ <div class="row" style="flex-wrap:wrap;margin-bottom:14px">
+  <button class="btn small" data-asset-filter="all">ทั้งหมด</button><button class="btn small ghost" data-asset-filter="character">Character</button><button class="btn small ghost" data-asset-filter="scene">Scene</button><button class="btn small ghost" data-asset-filter="style">Style</button><button class="btn small ghost" data-asset-filter="prop">Props</button>
+ </div>
+ <div class="assetgrid" id="assetLibrary">
+  <div class="asset" data-type="character"><div class="assetpic">👩🏻</div><strong>Everyday Creator</strong><p>Character · v2 · ใช้แล้ว 4 โปรเจกต์</p><span class="status">บันทึกแล้ว</span><button class="btn small ghost full" style="margin-top:9px" data-reuse="Everyday Creator">ใช้ในโปรเจกต์นี้</button></div>
+  <div class="asset" data-type="character"><div class="assetpic">🧑🏻</div><strong>My Self Character</strong><p>Character · จากรูปที่อัปโหลด</p><span class="status gray">ตัวอย่าง Asset</span><button class="btn small ghost full" style="margin-top:9px" data-reuse="My Self Character">ใช้ในโปรเจกต์นี้</button></div>
+  <div class="asset" data-type="scene"><div class="assetpic">🪟</div><strong>Morning Bedroom</strong><p>Scene · ห้องนอนแสงเช้า</p><span class="status">บันทึกแล้ว</span><button class="btn small ghost full" style="margin-top:9px" data-reuse="Morning Bedroom">ใช้ในโปรเจกต์นี้</button></div>
+  <div class="asset" data-type="scene"><div class="assetpic">☕</div><strong>Minimal Café</strong><p>Scene · คาเฟ่มินิมอล</p><span class="status">บันทึกแล้ว</span><button class="btn small ghost full" style="margin-top:9px" data-reuse="Minimal Café">ใช้ในโปรเจกต์นี้</button></div>
+  <div class="asset" data-type="style"><div class="assetpic">🎞️</div><strong>Warm Lifestyle</strong><p>Style · warm cinematic</p><span class="status">บันทึกแล้ว</span><button class="btn small ghost full" style="margin-top:9px" data-reuse="Warm Lifestyle">ใช้ในโปรเจกต์นี้</button></div>
+  <div class="asset" data-type="prop"><div class="assetpic">🧴</div><strong>Product Display</strong><p>Prop · product close-up setup</p><span class="status">บันทึกแล้ว</span><button class="btn small ghost full" style="margin-top:9px" data-reuse="Product Display">ใช้ในโปรเจกต์นี้</button></div>
+ </div>
+ <div class="card" style="margin-top:16px"><strong>Assets ที่จะใช้กับโปรเจกต์นี้</strong><div class="fact"><b>Product Reference</b><span>ภาพสินค้าจากหน้าสินค้า</span></div><div class="fact"><b>Character</b><span id="selectedCharacter">Everyday Creator</span></div><div class="fact"><b>Scene / Environment</b><span>Morning Bedroom</span></div><div class="fact"><b>Visual Style</b><span>Warm Lifestyle</span></div><p class="tiny">การเลือกใช้ Asset ที่บันทึกไว้ไม่เสียค่า Generate ใหม่ ส่วนการสร้างหรือแก้ไข Asset ใหม่จะแสดงราคาและขออนุมัติก่อนทุกครั้ง</p></div>
+ <div class="card" style="margin-top:14px"><div class="row between"><strong>Video Generation</strong><span class="tag">R2V · 1080P</span></div><div class="fact"><b>Scenes</b><span>3 Scenes · 15 sec</span></div><div class="fact"><b>Assets</b><span>Product + Character + Scene + Style</span></div><p class="tiny">* ตัวอย่างนี้เป็น Demo UI ยังไม่ได้เชื่อมต่อ Image / Video API</p></div>
+ <div class="stickybar"><button class="btn ghost" data-go="creative">← กลับไปแก้ Creative</button><button class="btn" data-go="confirm">ตรวจสอบค่าใช้จ่ายทั้งหมด →</button></div>
 </section>
 
 <section class="screen" id="confirm">
@@ -175,6 +193,46 @@ document.querySelectorAll('[data-amount]').forEach(b=>b.onclick=()=>{document.qu
 document.getElementById('topupAmount').oninput=()=>document.querySelectorAll('[data-amount]').forEach(x=>x.classList.toggle('selected',Number(x.dataset.amount)===Number(document.getElementById('topupAmount').value)));
 document.getElementById('topupBtn').onclick=()=>{const n=Number(document.getElementById('topupAmount').value);if(!Number.isInteger(n)||n<100){toast('จำนวนเงินขั้นต่ำ ฿100');return}toast('Demo เท่านั้น: ไม่ได้ส่งคำขอชำระเงินจริง')};
 document.getElementById('generateBtn').onclick=()=>{if(wallet<110){toast('ยอดเงินไม่เพียงพอ กรุณาเติมเงิน');go('wallet');return}wallet-=110;syncBalance();toast('จำลองการ Reserve ฿110.00 แล้ว');go('progress')};
+
+// Asset Library interactions (prototype only)
+document.querySelectorAll('[data-asset-filter]').forEach(btn=>btn.onclick=()=>{
+ const type=btn.dataset.assetFilter;
+ document.querySelectorAll('[data-asset-filter]').forEach(x=>x.classList.toggle('ghost',x!==btn));
+ document.querySelectorAll('#assetLibrary .asset').forEach(card=>card.style.display=(type==='all'||card.dataset.type===type)?'block':'none');
+});
+document.querySelectorAll('[data-reuse]').forEach(btn=>btn.onclick=()=>{
+ document.getElementById('selectedCharacter').textContent=btn.dataset.reuse;
+ toast('เลือก '+btn.dataset.reuse+' สำหรับโปรเจกต์นี้แล้ว');
+});
+let pendingAssetCost=0;
+function openAssetCost(title,description,cost){
+ pendingAssetCost=cost;
+ document.getElementById('assetCostTitle').textContent=title;
+ document.getElementById('assetCostDescription').textContent=description;
+ document.getElementById('assetCostAmount').textContent=money(cost);
+ document.getElementById('assetWalletBalance').textContent=money(wallet);
+ document.getElementById('assetWalletAfter').textContent=money(wallet-cost);
+ document.getElementById('assetCostConfirm').disabled=wallet<cost;
+ document.getElementById('assetCostConfirm').textContent=wallet<cost?'ยอดเงินไม่เพียงพอ':'ยืนยันและดำเนินการ';
+ document.getElementById('assetCostModal').classList.add('show');
+}
+function closeAssetCost(){document.getElementById('assetCostModal').classList.remove('show')}
+document.getElementById('assetCostClose').onclick=document.getElementById('assetCostCancel').onclick=closeAssetCost;
+document.getElementById('newAssetBtn').onclick=()=>openAssetCost('สร้าง Asset ใหม่','ตัวอย่าง: สร้าง Scene หรือ Style Reference ใหม่',8);
+document.getElementById('createSelfieCharacter').onclick=()=>{
+ const file=document.getElementById('selfieFile').files[0];
+ if(!file){toast('กรุณาเลือกรูปใบหน้าก่อน');return}
+ if(!document.getElementById('selfieConsent').checked){toast('กรุณายืนยันสิทธิ์และความยินยอมก่อน');return}
+ openAssetCost('สร้าง Character จากรูปของคุณ','สร้าง Character Reference จากภาพที่คุณอัปโหลด · ตัวอย่างราคา',12);
+};
+document.getElementById('selfieFile').onchange=e=>{
+ const file=e.target.files[0]; if(!file)return;
+ const reader=new FileReader(); reader.onload=()=>{document.getElementById('selfiePreview').innerHTML='<img alt="ภาพตัวอย่าง" src="'+reader.result+'" style="width:100%;height:100%;object-fit:cover;border-radius:13px">'}; reader.readAsDataURL(file);
+};
+document.getElementById('assetCostConfirm').onclick=()=>{
+ if(wallet<pendingAssetCost){toast('ยอดเงินไม่เพียงพอ กรุณาเติมเงิน');closeAssetCost();go('wallet');return}
+ wallet-=pendingAssetCost;syncBalance();closeAssetCost();toast('Demo: Reserve '+money(pendingAssetCost)+' แล้ว · ยังไม่เรียก API จริง');
+};
 syncBalance();
 </script>
 </body></html>
