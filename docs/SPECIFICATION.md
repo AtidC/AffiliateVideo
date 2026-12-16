@@ -21,22 +21,27 @@ The product's value is the Creative Intelligence, review/editing workflow, conti
 9. **No fabricated product facts.** If extraction is blocked/incomplete, provide manual product entry and image upload.
 10. **Backend authority.** Never trust client wallet balance, payment status, provider cost or generation state.
 
-## 3. Main user journey
+## 3. Main user journey (simplified MVP flow)
 
-1. Sign up/sign in.
-2. Create project by pasting product URL; optional brief, audience, platform and product photos.
-3. Extract product facts. Show extracted facts, source/uncertainty and unknowns. Offer manual fallback.
-4. Creative Intelligence creates structured creative plan: product summary, audience, customer problem, benefits, concept, hook, script, character, visual direction, storyboard scenes, camera/action, voice/audio, captions and CTA.
-5. Show complete **Creative Preview**. No video generation has occurred.
-6. User edits individual components. Each edit is scoped to one component and versioned.
-7. User approves a specific plan revision.
-8. Generate/reuse reference assets: product, character, environment and style/composition images. User can review/replace assets.
-9. Calculate cost using current provider pricing and FX configuration.
-10. Show Generation Confirmation: resolution, scenes, duration, itemized estimate, wallet balance and estimated remaining balance.
-11. User confirms. Backend reserves funds atomically and creates idempotent generation jobs.
-12. Generate each scene independently via R2V.
-13. Reconcile verified actual usage, capture actual charge and release unused reservation.
-14. Assemble video/audio/captions and show final result and receipt.
+The primary creation flow has only two user-facing creation screens:
+
+1. **Product Input** is the first screen after entering the creation workspace. User pastes a product URL and may add a brief or product images.
+2. On Product Input, user optionally chooses the character face source:
+   - AI-designed face/character (default; no user input required);
+   - upload the user's own face or a person whose image they are authorized to use, with explicit consent;
+   - reuse a saved Character asset.
+3. Selecting an uploaded face requires image selection and consent before proceeding. The app must disclose processing/provider sharing and retention terms before upload/processing.
+4. User taps **Create Creative Preview**. There is no separate Product Analysis screen. Product extraction and Creative Intelligence run as background workflow steps and their verified facts/unknowns appear within Creative Preview where relevant.
+5. **Creative Preview** contains the complete creative plan, editable components, storyboard, and all reference-asset previews (Product, Character, Scene/Environment, Style and Props) on the same screen. There is no separate References screen.
+6. User can edit individual components or scenes without silently changing other approved components.
+7. Append the complete itemized **Cost Estimate card at the bottom of Creative Preview**, after storyboard and reference assets. Show wallet balance and estimated remaining balance.
+8. The primary CTA on Creative Preview is exactly **“ยืนยันและเริ่ม Generate”**. There is no separate approve-creative, reference-review or cost-confirmation screen.
+9. On explicit confirmation, backend validates and atomically reserves the approved estimate. Only then may billable reference image generation (when not reusable) and R2V video generation be submitted. This preserves the no-hidden-charges rule while keeping reference assets and their previews in Creative Preview.
+10. Generate each scene independently via R2V; retry only failed scenes after fresh cost disclosure and confirmation.
+11. Reconcile verified actual usage, capture actual charge and release unused reservation.
+12. Show final result and receipt.
+
+The **Home/Dashboard, Product Analysis, References and separate Generation Confirmation screens are removed from the MVP navigation and creation flow**. Wallet and Projects remain secondary destinations, not dashboards.
 
 ## 4. Creative Intelligence
 
@@ -213,7 +218,17 @@ Define typed request/response schemas, auth, ownership and idempotency before im
 
 ## 12. Screens
 
-Authentication; Home/Projects; Create Project; Product Analysis/manual fallback; Creative Preview; Component Editor; Reference Asset Review; Generation Confirmation; Generation Progress; Video Result; Wallet/Top-up; Transaction History/Receipt; Character Library. See [UI_DESIGN.md](UI_DESIGN.md).
+Primary creation flow:
+- Product Input (default entry screen; includes optional character-face selection/upload/reuse)
+- Creative Preview (includes creative plan, storyboard, reference asset previews, and the itemized cost estimate card at the bottom)
+- Generation Progress
+- Video Result
+
+Secondary screens:
+- Projects
+- Wallet / Top-up / Transaction History
+
+Do not add Home/Dashboard, Product Analysis, a separate References screen, or a separate Generation Confirmation screen to the MVP flow. See [UI_DESIGN.md](UI_DESIGN.md).
 
 ## 13. Security and reliability
 
@@ -274,3 +289,15 @@ Every billable asset action (create, regenerate, upscale, transform) must show a
 - User can optionally upload their own face image to create a personal character after consent and price confirmation.
 - Source image and derived character have ownership, visibility, deletion and retention controls.
 - Every paid asset action shows price and requires explicit confirmation before provider submission.
+
+
+## 17. Simplified creation UX — mandatory
+- Product Input is the default entry screen; there is no Home/Dashboard.
+- Product Input includes optional character identity input. Default is AI-designed face/character. Other choices are upload authorized face photo or reuse a saved Character.
+- Product Input proceeds directly to Creative Preview; no Product Analysis screen.
+- Product extraction/analysis is an internal step and relevant facts/uncertainties are surfaced inside Creative Preview.
+- Creative Preview includes all reference asset previews (Product, Character, Scene, Style, Props); there is no separate References screen.
+- The cost estimate is the final card at the bottom of Creative Preview, after the creative plan, storyboard and reference assets.
+- The primary action on Creative Preview is exactly “ยืนยันและเริ่ม Generate”.
+- No billable image/reference/video API may run before explicit confirmation. Reference assets may be previewed/planned in Creative Preview; actual paid generation or transformation starts only after the user approves the displayed total and the backend reserves funds.
+- Wallet and Projects remain accessible as secondary navigation destinations.
