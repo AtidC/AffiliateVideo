@@ -1,0 +1,17 @@
+name: app-ci
+on:
+  push:
+    paths: ['app/**']
+  pull_request:
+    paths: ['app/**']
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.4'
+      - run: cd app && flutter pub get
+      - run: cd app && flutter analyze
+      - run: cd app && flutter test

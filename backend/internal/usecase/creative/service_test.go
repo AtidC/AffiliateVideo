@@ -1,0 +1,189 @@
+package creative
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/AtidC/AffiliateVideo/backend/internal/adapter/llm"
+	"github.com/AtidC/AffiliateVideo/backend/internal/domain"
+)
+
+type fakeLLM struct {
+	raw string
+	err error
+}
+
+func (f fakeLLM) Name() string { return "fake" }
+func (f fakeLLM) GenerateCreativePlan(ctx context.Context, req llm.CreativeRequest) (string, error) {
+	return f.raw, f.err
+}
+
+const validPlanJSON = `{
+  "schemaVersion": "1.4",
+  "projectId": "ignored",
+  "revision": 9,
+  "product": {"facts": ["title: Serum"], "unknowns": ["brand"]},
+  "audience": "working adults",
+  "concept": "morning routine",
+  "character": "natural look",
+  "visualDirection": "warm bedroom light",
+  "hook": "start your morning",
+  "script": "script",
+  "audio": "acoustic",
+  "cta": "see details",
+  "rationale": "routine fits the product",
+  "scenes": [{
+    "sceneId": "scene-01",
+    "durationSeconds": 5,
+    "purpose": "hook",
+    "visualAction": "open curtain",
+    "camera": "medium close-up",
+    "voiceover": "morning",
+    "onScreenText": "problem",
+    "r2vPrompt": "product on table"
+  }],
+  "status": "approved",
+  "createdAt": "2026-01-01T00:00:00Z"
+}`
+
+func newTestService() *Service {
+	return NewService(fakeLLM{raw: validPlanJSON})
+}
+
+func TestGenerateNormalizesPlan(t *testing.T) {
+	s := newTestService()
+	plan, err := s.Generate(context.Background(), "p1", llm.CreativeRequest{ProductTitle: "Serum"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.ProjectID != "p1" || plan.Revision != 1 || plan.Status != "draft" {
+		t.Fatalf("plan = %+v", plan)
+	}
+	if plan.SchemaVersion != domain.CreativePlanSchemaVersion {
+		t.Fatalf("schemaVersion = %q", plan.SchemaVersion)
+	}
+}
+
+func TestGenerateRejectsInvalidOutput(t *testing.T) {
+	s := NewService(fakeLLM{raw: `{"schemaVersion":"1.4"}`})
+	if _, err := s.Generate(context.Background(), "p1", llm.CreativeRequest{}); !errors.Is(err, llm.ErrInvalidOutput) {
+		t.Fatalf("err = %v, want ErrInvalidOutput", err)
+	}
+}
+
+func TestGeneratePropagatesNotConfigured(t *testing.T) {
+	s := NewService(llm.NewOpenAICompatClient("", "", ""))
+	if _, err := s.Generate(context.Background(), "p1", llm.CreativeRequest{}); !errors.Is(err, llm.ErrNotConfigured) {
+		t.Fatalf("err = %v, want ErrNotConfigured", err)
+	}
+}
+
+func TestEditComponentIsolation(t *testing.T) {
+	s := newTestService()
+	if _, err := s.Generate(context.Background(), "p1", llm.CreativeRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.Components("p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeByKind := map[string]domain.CreativeComponent{}
+	for _, c := range before {
+		beforeByKind[c.Kind] = c
+	}
+
+	plan, edited, err := s.EditComponent("p1", "concept", "new concept", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Revision != 2 || plan.Concept != "new concept" {
+		t.Fatalf("plan = %+v", plan)
+	}
+	if edited.Version != 2 || edited.Content != "new concept" {
+		t.Fatalf("edited = %+v", edited)
+	}
+
+	after, _ := s.Components("p1")
+	for _, c := range after {
+		prev := beforeByKind[c.Kind]
+		if c.Kind == "concept" {
+			if c.Version != 2 {
+				t.Errorf("concept version = %d, want 2", c.Version)
+			}
+			continue
+		}
+		if c.Version != prev.Version || c.Content != prev.Content {
+			t.Errorf("component %s changed: before %+v after %+v", c.Kind, prev, c)
+		}
+	}
+
+	// Other plan fields are untouched.
+	if plan.Audience != "working adults" || plan.Hook != "start your morning" || plan.Scenes[0].R2VPrompt != "product on table" {
+		t.Fatalf("unrelated fields changed: %+v", plan)
+	}
+}
+
+func TestEditComponentVersionConflict(t *testing.T) {
+	s := newTestService()
+	if _, err := s.Generate(context.Background(), "p1", llm.CreativeRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.EditComponent("p1", "concept", "v2", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.EditComponent("p1", "concept", "stale", 1); !errors.Is(err, ErrVersionConflict) {
+		t.Fatalf("err = %v, want ErrVersionConflict", err)
+	}
+}
+
+func TestEditComponentRejectsUnknownKindAndEmpty(t *testing.T) {
+	s := newTestService()
+	if _, err := s.Generate(context.Background(), "p1", llm.CreativeRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.EditComponent("p1", "scenes", "x", 1); !errors.Is(err, ErrInvalidEdit) {
+		t.Fatalf("err = %v, want ErrInvalidEdit", err)
+	}
+	if _, _, err := s.EditComponent("p1", "concept", "   ", 1); !errors.Is(err, ErrInvalidEdit) {
+		t.Fatalf("err = %v, want ErrInvalidEdit", err)
+	}
+}
+
+func TestApprovedRevisionIsImmutable(t *testing.T) {
+	s := newTestService()
+	if _, err := s.Generate(context.Background(), "p1", llm.CreativeRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	approved, err := s.Approve("p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if approved.Status != "approved" {
+		t.Fatalf("status = %q", approved.Status)
+	}
+	if _, _, err := s.EditComponent("p1", "concept", "after approval", 1); !errors.Is(err, ErrInvalidEdit) {
+		t.Fatalf("err = %v, want ErrInvalidEdit", err)
+	}
+	got, _ := s.Plan("p1", 1)
+	if got.Concept != "morning routine" || got.Status != "approved" {
+		t.Fatalf("approved revision mutated: %+v", got)
+	}
+}
+
+func TestComponentHistory(t *testing.T) {
+	s := newTestService()
+	if _, err := s.Generate(context.Background(), "p1", llm.CreativeRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.EditComponent("p1", "hook", "new hook", 1); err != nil {
+		t.Fatal(err)
+	}
+	hist, err := s.ComponentHistory("p1", "hook")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hist) != 2 || hist[0].Content != "start your morning" || hist[1].Content != "new hook" {
+		t.Fatalf("history = %+v", hist)
+	}
+}

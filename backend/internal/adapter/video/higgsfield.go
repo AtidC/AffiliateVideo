@@ -1,0 +1,234 @@
+package video
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+const (
+	higgsfieldBaseURL = "https://api.higgsfield.ai"
+	// DefaultModel is the v1 R2V model: Wan 3.0 reference-to-video
+	// (2-30 s, 480p/720p/1080p, 9:16/1:1/16:9, native audio).
+	DefaultModel = "alibaba/wan-3.0/reference-to-video"
+)
+
+// HiggsfieldGenerator is the v1 VideoGenerator adapter for Higgsfield.
+// It implements the documented asynchronous request lifecycle:
+// submit -> request_id/status_url -> poll status_url.
+// It never falls back to text-to-video: a request without image references
+// is rejected before any network call.
+type HiggsfieldGenerator struct {
+	KeyID     string
+	KeySecret string
+	Model     string
+	BaseURL   string
+	Client    *http.Client
+}
+
+func NewHiggsfieldGenerator(keyID, keySecret string) *HiggsfieldGenerator {
+	return &HiggsfieldGenerator{
+		KeyID:     keyID,
+		KeySecret: keySecret,
+		Model:     DefaultModel,
+		BaseURL:   higgsfieldBaseURL,
+		Client:    &http.Client{Timeout: 30 * time.Second},
+	}
+}
+
+func (g *HiggsfieldGenerator) Name() string { return "higgsfield" }
+
+func (g *HiggsfieldGenerator) configured() bool {
+	return strings.TrimSpace(g.KeyID) != "" && strings.TrimSpace(g.KeySecret) != ""
+}
+
+func (g *HiggsfieldGenerator) baseURL() string {
+	if g.BaseURL != "" {
+		return strings.TrimRight(g.BaseURL, "/")
+	}
+	return higgsfieldBaseURL
+}
+
+func (g *HiggsfieldGenerator) model() string {
+	if g.Model != "" {
+		return g.Model
+	}
+	return DefaultModel
+}
+
+func (g *HiggsfieldGenerator) client() *http.Client {
+	if g.Client != nil {
+		return g.Client
+	}
+	return http.DefaultClient
+}
+
+func (g *HiggsfieldGenerator) authHeader() string {
+	return "Key " + g.KeyID + ":" + g.KeySecret
+}
+
+type higgsfieldSubmitRequest struct {
+	Prompt        string   `json:"prompt"`
+	ImageURLs     []string `json:"image_urls"`
+	Duration      int      `json:"duration"`
+	Resolution    string   `json:"resolution"`
+	AspectRatio   string   `json:"aspect_ratio"`
+	GenerateAudio bool     `json:"generate_audio"`
+}
+
+type higgsfieldSubmitResponse struct {
+	Status    string `json:"status"`
+	RequestID string `json:"request_id"`
+	StatusURL string `json:"status_url"`
+	CancelURL string `json:"cancel_url"`
+	Detail    string `json:"detail"`
+}
+
+type higgsfieldStatusResponse struct {
+	Status    string `json:"status"`
+	RequestID string `json:"request_id"`
+	Error     string `json:"error"`
+	Video     *struct {
+		URL string `json:"url"`
+	} `json:"video"`
+	Detail string `json:"detail"`
+}
+
+// Submit sends a reference-to-video request. References must contain at least
+// one image; otherwise ErrUnsupported is returned (no T2V fallback).
+func (g *HiggsfieldGenerator) Submit(ctx context.Context, req SceneRequest) (*Job, error) {
+	if !g.configured() {
+		return nil, ErrNotConfigured
+	}
+	images := make([]string, 0, len(req.References))
+	for _, ref := range req.References {
+		if ref.Type == "product_image" || ref.Type == "character_image" {
+			if strings.TrimSpace(ref.URL) != "" {
+				images = append(images, ref.URL)
+			}
+		}
+	}
+	if len(images) == 0 {
+		return nil, ErrUnsupported
+	}
+	if req.DurationSeconds < 2 || req.DurationSeconds > 30 {
+		return nil, fmt.Errorf("%w: duration %d out of range 2-30", ErrUnsupported, req.DurationSeconds)
+	}
+	resolution := req.Resolution
+	if resolution == "" {
+		resolution = "1080p"
+	}
+	aspect := req.AspectRatio
+	if aspect == "" {
+		aspect = "9:16"
+	}
+	body, err := json.Marshal(higgsfieldSubmitRequest{
+		Prompt:        req.Prompt,
+		ImageURLs:     images,
+		Duration:      req.DurationSeconds,
+		Resolution:    resolution,
+		AspectRatio:   aspect,
+		GenerateAudio: req.GenerateAudio,
+	})
+	if err != nil {
+		return nil, err
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, g.baseURL()+"/"+g.model(), bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Authorization", g.authHeader())
+	httpReq.Header.Set("Content-Type", "application/json")
+	if req.IdempotencyKey != "" {
+		httpReq.Header.Set("Idempotency-Key", req.IdempotencyKey)
+	}
+	resp, err := g.client().Do(httpReq)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
+		return nil, fmt.Errorf("higgsfield submit: http %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	var parsed higgsfieldSubmitResponse
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil, fmt.Errorf("higgsfield submit: decode: %w", err)
+	}
+	if parsed.RequestID == "" {
+		return nil, errors.New("higgsfield submit: missing request_id")
+	}
+	return &Job{
+		ProviderJobID: parsed.RequestID,
+		Status:        mapHiggsfieldStatus(parsed.Status),
+		UpdatedAt:     time.Now(),
+	}, nil
+}
+
+// Poll fetches the current state of a request by request_id.
+func (g *HiggsfieldGenerator) Poll(ctx context.Context, providerJobID string) (*Job, error) {
+	if !g.configured() {
+		return nil, ErrNotConfigured
+	}
+	if strings.TrimSpace(providerJobID) == "" {
+		return nil, errors.New("higgsfield poll: empty request id")
+	}
+	url := g.baseURL() + "/requests/" + providerJobID + "/status"
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Authorization", g.authHeader())
+	resp, err := g.client().Do(httpReq)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("higgsfield poll: http %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	var parsed higgsfieldStatusResponse
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil, fmt.Errorf("higgsfield poll: decode: %w", err)
+	}
+	job := &Job{
+		ProviderJobID: providerJobID,
+		Status:        mapHiggsfieldStatus(parsed.Status),
+		ErrorMessage:  parsed.Error,
+		UpdatedAt:     time.Now(),
+	}
+	if parsed.Video != nil {
+		job.OutputURL = parsed.Video.URL
+	}
+	return job, nil
+}
+
+// mapHiggsfieldStatus maps Higgsfield request states to the internal job
+// status vocabulary (queued, processing, succeeded, failed).
+func mapHiggsfieldStatus(status string) string {
+	switch status {
+	case "queued":
+		return "queued"
+	case "in_progress":
+		return "processing"
+	case "completed":
+		return "succeeded"
+	case "failed", "nsfw", "canceled":
+		return "failed"
+	default:
+		return status
+	}
+}

@@ -1,0 +1,123 @@
+package video
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestHiggsfieldNotConfigured(t *testing.T) {
+	g := NewHiggsfieldGenerator("", "")
+	if _, err := g.Submit(context.Background(), SceneRequest{Prompt: "x"}); !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("submit err = %v, want ErrNotConfigured", err)
+	}
+	if _, err := g.Poll(context.Background(), "req-1"); !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("poll err = %v, want ErrNotConfigured", err)
+	}
+}
+
+func TestHiggsfieldSubmitRequiresImageReference(t *testing.T) {
+	g := NewHiggsfieldGenerator("id", "secret")
+	_, err := g.Submit(context.Background(), SceneRequest{
+		Prompt:          "a product video",
+		DurationSeconds: 5,
+		References:      []ReferenceInput{{Type: "video", URL: "https://example.com/v.mp4"}},
+	})
+	if !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("err = %v, want ErrUnsupported (no T2V fallback)", err)
+	}
+}
+
+func TestHiggsfieldSubmitAndPoll(t *testing.T) {
+	var gotAuth, gotIdem, gotPath string
+	var gotBody higgsfieldSubmitRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/alibaba/wan-3.0/reference-to-video":
+			gotAuth = r.Header.Get("Authorization")
+			gotIdem = r.Header.Get("Idempotency-Key")
+			gotPath = r.URL.Path
+			_ = json.NewDecoder(r.Body).Decode(&gotBody)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":     "queued",
+				"request_id": "req-123",
+				"status_url": "https://api.higgsfield.ai/requests/req-123/status",
+				"cancel_url": "https://api.higgsfield.ai/requests/req-123/cancel",
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/requests/req-123/status":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":     "completed",
+				"request_id": "req-123",
+				"video":      map[string]string{"url": "https://cdn.example.com/out.mp4"},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	g := NewHiggsfieldGenerator("key-id", "key-secret")
+	g.BaseURL = srv.URL
+
+	job, err := g.Submit(context.Background(), SceneRequest{
+		Prompt:          "product on a table",
+		DurationSeconds: 5,
+		AspectRatio:     "9:16",
+		Resolution:      "1080p",
+		GenerateAudio:   true,
+		IdempotencyKey:  "idem-1",
+		References: []ReferenceInput{
+			{Type: "product_image", URL: "https://img.example.com/p.jpg"},
+			{Type: "character_image", URL: "https://img.example.com/c.jpg"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.ProviderJobID != "req-123" || job.Status != "queued" {
+		t.Fatalf("job = %+v", job)
+	}
+	if gotAuth != "Key key-id:key-secret" {
+		t.Fatalf("auth = %q", gotAuth)
+	}
+	if gotIdem != "idem-1" {
+		t.Fatalf("idempotency = %q", gotIdem)
+	}
+	if gotPath != "/alibaba/wan-3.0/reference-to-video" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if len(gotBody.ImageURLs) != 2 || gotBody.Duration != 5 || gotBody.AspectRatio != "9:16" || !gotBody.GenerateAudio {
+		t.Fatalf("body = %+v", gotBody)
+	}
+
+	polled, err := g.Poll(context.Background(), "req-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if polled.Status != "succeeded" || polled.OutputURL != "https://cdn.example.com/out.mp4" {
+		t.Fatalf("polled = %+v", polled)
+	}
+}
+
+func TestHiggsfieldPollMapsFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":     "nsfw",
+			"request_id": "req-9",
+			"error":      "content rejected",
+		})
+	}))
+	defer srv.Close()
+	g := NewHiggsfieldGenerator("id", "secret")
+	g.BaseURL = srv.URL
+	job, err := g.Poll(context.Background(), "req-9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.Status != "failed" || job.ErrorMessage != "content rejected" {
+		t.Fatalf("job = %+v", job)
+	}
+}

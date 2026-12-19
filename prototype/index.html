@@ -1,137 +1,1478 @@
 <!doctype html>
 <html lang="th">
+
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#f7f7f4">
-<title>AffiliateVideo — Interactive UI Prototype</title>
-<style>
-:root{--ink:#20221f;--muted:#777b73;--line:#e8e9e3;--paper:#f7f7f4;--white:#fff;--lime:#c9f36a;--green:#385b2b;--soft:#eef5e5;--orange:#f4a45e;--shadow:0 12px 36px #252b1710}
-*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}button,input,textarea{font:inherit}button{cursor:pointer}.app{min-height:100vh;display:grid;grid-template-columns:244px 1fr}.sidebar{background:#fff;border-right:1px solid var(--line);padding:25px 16px;display:flex;flex-direction:column;gap:28px;position:sticky;top:0;height:100vh}.brand{display:flex;align-items:center;gap:10px;padding:0 10px;font-weight:800;font-size:18px;letter-spacing:-.5px}.brandmark{width:34px;height:34px;border-radius:11px;background:var(--lime);display:grid;place-items:center;font-size:18px}.navlabel{font-size:10px;color:#a1a49c;font-weight:800;letter-spacing:1.3px;padding:0 12px;margin-bottom:8px}.nav{display:grid;gap:5px}.nav button{border:0;background:transparent;text-align:left;padding:11px 12px;border-radius:11px;color:#666b62;display:flex;align-items:center;gap:12px;font-weight:600}.nav button.active,.nav button:hover{background:#f0f4e9;color:#26351e}.nav .ico{width:20px;text-align:center;font-size:17px}.sidebottom{margin-top:auto;border:1px solid var(--line);border-radius:15px;padding:14px}.sidebottom small{color:var(--muted)}.balance{font-weight:800;font-size:20px;margin:5px 0 10px}.main{min-width:0}.topbar{height:70px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 clamp(20px,4vw,54px);background:#ffffffc9;backdrop-filter:blur(10px);position:sticky;top:0;z-index:5}.crumb{font-size:13px;color:var(--muted)}.topright{display:flex;align-items:center;gap:12px}.walletpill{border:1px solid var(--line);border-radius:99px;background:#fff;padding:8px 13px;font-size:13px;font-weight:700}.avatar{width:34px;height:34px;border-radius:50%;background:#e6e9dd;display:grid;place-items:center;font-weight:700}.content{max-width:1120px;margin:0 auto;padding:38px clamp(20px,4vw,54px) 100px}.eyebrow{font-size:11px;font-weight:800;letter-spacing:1.5px;color:#858b7c;text-transform:uppercase}.heading{font-size:clamp(26px,3vw,36px);line-height:1.15;letter-spacing:-1.2px;margin:8px 0}.sub{color:var(--muted);margin:8px 0 25px}.grid{display:grid;grid-template-columns:1.2fr .8fr;gap:18px}.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:var(--shadow)}.hero{background:#20271e;color:#fff;border-radius:22px;padding:28px;position:relative;overflow:hidden;min-height:230px;display:flex;flex-direction:column;justify-content:space-between}.hero:after{content:"✳";position:absolute;font-size:190px;right:18px;top:-40px;color:#ffffff0b}.hero h2{font-size:27px;line-height:1.2;max-width:410px;letter-spacing:-.7px;margin:10px 0}.hero p{color:#c6cdbf;max-width:400px}.hero .eyebrow{color:#c9f36a}.btn{border:0;border-radius:11px;padding:11px 16px;font-weight:750;background:var(--lime);color:#1f2918;display:inline-flex;align-items:center;justify-content:center;gap:8px}.btn:hover{filter:brightness(.97);transform:translateY(-1px)}.btn.dark{background:#252a22;color:#fff}.btn.ghost{background:#f3f4ef;color:#333;border:1px solid var(--line)}.btn.outline{background:#fff;border:1px solid var(--line);color:#333}.btn.small{padding:8px 12px;font-size:12px;border-radius:9px}.btn.full{width:100%}.inputlabel{font-size:12px;font-weight:750;display:block;margin:0 0 7px}.field{width:100%;border:1px solid #dedfd8;border-radius:11px;padding:13px 14px;background:#fff;outline:none;color:var(--ink)}.field:focus{border-color:#9dbd63;box-shadow:0 0 0 3px #c9f36a33}.textarea{min-height:95px;resize:vertical}.row{display:flex;align-items:center;gap:10px}.between{justify-content:space-between}.muted{color:var(--muted)}.tiny{font-size:11px;color:var(--muted)}.sectionhead{display:flex;align-items:center;justify-content:space-between;margin:26px 0 13px}.sectionhead h3{font-size:17px;margin:0;letter-spacing:-.3px}.project{display:flex;gap:14px;align-items:center;padding:13px 0;border-bottom:1px solid var(--line)}.project:last-child{border:0}.thumb{width:62px;height:62px;border-radius:13px;display:grid;place-items:center;font-size:27px;flex-shrink:0;background:linear-gradient(140deg,#e9ebdf,#cbd7b6)}.project strong{display:block;font-size:14px}.status{font-size:11px;color:#52703e;background:#eff5e8;padding:4px 8px;border-radius:99px;font-weight:700}.status.gray{color:#777;background:#f2f2ef}.status.orange{background:#fff3e7;color:#a76425}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:17px}.stat{background:#f7f8f4;border-radius:13px;padding:13px}.stat strong{display:block;font-size:20px}.stat span{font-size:11px;color:var(--muted)}.screen{display:none}.screen.active{display:block;animation:fade .2s ease}@keyframes fade{from{opacity:.3;transform:translateY(4px)}to{opacity:1;transform:none}}.steps{display:flex;align-items:center;gap:7px;margin:0 0 25px;overflow:auto}.step{font-size:11px;color:#999;white-space:nowrap;display:flex;align-items:center;gap:7px}.step b{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:#eceee8;color:#6e7467;font-size:11px}.step.done{color:#405b2c;font-weight:700}.step.done b,.step.current b{background:var(--lime);color:#26351e}.step.current{color:#222;font-weight:800}.step:not(:last-child):after{content:"";width:25px;height:1px;background:#ddd;margin-left:2px}.productrow{display:flex;gap:18px;align-items:flex-start}.productart{width:120px;height:130px;border-radius:15px;background:linear-gradient(145deg,#e8e4d8,#c3bda9);display:grid;place-items:center;font-size:54px;flex-shrink:0}.fact{padding:12px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:15px;font-size:13px}.fact:last-child{border:0}.fact span{color:var(--muted)}.tag{font-size:10px;border-radius:6px;background:#f1f3ec;padding:4px 7px;color:#68745b;font-weight:700}.previewtop{display:flex;align-items:center;gap:12px;margin-bottom:18px}.miniart{width:46px;height:46px;border-radius:12px;background:#e6e8dc;display:grid;place-items:center;font-size:24px}.previewlayout{display:grid;grid-template-columns:1fr 1fr;gap:16px}.feature{background:#f7f8f4;border-radius:14px;padding:16px}.feature h4{margin:0 0 8px;font-size:13px}.feature p{margin:0;color:#62675e;font-size:13px}.feature .edit{float:right;border:0;background:transparent;color:#687c4f;font-size:11px;font-weight:800}.character{display:flex;gap:12px;align-items:center}.characterpic{height:84px;width:70px;border-radius:11px;background:linear-gradient(150deg,#e9d8c6,#b7c39f);display:grid;place-items:center;font-size:34px}.scene-list{display:grid;gap:12px}.scene{border:1px solid var(--line);border-radius:15px;padding:14px;display:grid;grid-template-columns:74px 1fr auto;gap:13px;align-items:center}.sceneart{width:74px;height:80px;border-radius:10px;background:linear-gradient(145deg,#e9e5d9,#c8d1b8);display:grid;place-items:center;font-size:29px}.scene h4{margin:0;font-size:13px}.scene p{font-size:12px;color:#686d64;margin:4px 0}.scene .edit{border:1px solid var(--line);background:#fff;border-radius:9px;padding:7px 9px;font-size:11px;font-weight:750}.scenefoot{display:flex;gap:7px;flex-wrap:wrap;margin-top:6px}.pill{border:1px solid var(--line);border-radius:99px;padding:4px 8px;font-size:10px;color:#777}.stickybar{position:sticky;bottom:0;background:#ffffffed;backdrop-filter:blur(12px);border-top:1px solid var(--line);padding:14px 0;margin-top:22px;display:flex;align-items:center;justify-content:space-between;gap:15px}.assetgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:13px}.asset{border:1px solid var(--line);border-radius:14px;padding:11px}.assetpic{height:115px;border-radius:10px;background:linear-gradient(145deg,#e8e5d8,#c8d0bb);display:grid;place-items:center;font-size:42px;margin-bottom:10px}.asset strong{font-size:13px}.asset p{font-size:11px;color:var(--muted);margin:3px 0 9px}.costrow{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}.costrow.total{font-weight:850;font-size:17px;border:0;padding-top:15px}.walletbig{background:#22291f;color:#fff;border-radius:18px;padding:24px}.walletbig .amount{font-size:38px;font-weight:850;letter-spacing:-1.5px;margin:6px 0}.walletbig p{color:#c4cabc;font-size:12px;margin:0}.amounts{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.amounts button{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 4px;font-weight:800}.amounts button.selected{background:#f1f8e7;border-color:#a6c66d}.method{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:11px;padding:12px;margin-top:8px}.method input{accent-color:#557b36}.method span{font-size:13px;font-weight:650}.timeline{display:grid;gap:0}.event{display:flex;gap:13px;padding:13px 0;border-bottom:1px solid var(--line)}.dot{width:9px;height:9px;border-radius:50%;background:#9cc65b;margin-top:6px;flex-shrink:0}.event strong{font-size:13px}.event p{margin:2px 0;color:var(--muted);font-size:11px}.progressbar{height:8px;border-radius:99px;background:#eceee8;overflow:hidden;margin:14px 0}.progressbar span{display:block;width:68%;height:100%;background:var(--lime);border-radius:99px}.modalback{position:fixed;inset:0;background:#1118;z-index:20;display:none;align-items:center;justify-content:center;padding:18px}.modalback.show{display:flex}.modal{background:#fff;border-radius:18px;padding:22px;width:min(540px,100%);max-height:90vh;overflow:auto;box-shadow:0 25px 80px #0003}.modalhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}.modalhead h3{margin:0}.close{border:0;background:#f1f2ed;border-radius:50%;width:32px;height:32px;font-size:18px}.toast{position:fixed;bottom:24px;left:50%;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:#242a20;color:#fff;padding:11px 16px;border-radius:99px;font-size:12px;z-index:30;transition:.2s}.toast.show{opacity:1;transform:translate(-50%,0)}.mobilebar{display:none}
-@media(max-width:850px){.app{grid-template-columns:1fr}.sidebar{display:none}.mobilebar{display:flex;position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);z-index:10;justify-content:space-around;padding:8px 4px calc(8px + env(safe-area-inset-bottom))}.mobilebar button{border:0;background:transparent;color:#7c8177;font-size:10px;display:grid;gap:2px;justify-items:center}.mobilebar button.active{color:#334b26;font-weight:800}.mobilebar span{font-size:19px}.content{padding-top:25px}.topbar{height:58px}.grid{grid-template-columns:1fr}.previewlayout{grid-template-columns:1fr}.assetgrid{grid-template-columns:repeat(2,1fr)}.stickybar{bottom:58px}.scene{grid-template-columns:62px 1fr}.sceneart{width:62px;height:70px}.scene .edit{grid-column:2;justify-self:start}.stats{grid-template-columns:repeat(3,1fr)}}
-@media(max-width:480px){.content{padding-left:15px;padding-right:15px}.hero{padding:22px;min-height:215px}.hero h2{font-size:24px}.card{padding:16px}.productrow{gap:12px}.productart{width:88px;height:105px;font-size:42px}.assetgrid{grid-template-columns:1fr 1fr}.assetpic{height:90px}.amounts{grid-template-columns:repeat(2,1fr)}.topbar{padding:0 15px}.heading{font-size:27px}.stickybar .btn{padding:11px 12px;font-size:12px}}
-</style>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#f7f7f4">
+    <title>AffiliateVideo — Interactive UI Prototype</title>
+    <style>
+        :root {
+            --ink: #20221f;
+            --muted: #777b73;
+            --line: #e8e9e3;
+            --paper: #f7f7f4;
+            --white: #fff;
+            --lime: #c9f36a;
+            --green: #385b2b;
+            --soft: #eef5e5;
+            --orange: #f4a45e;
+            --shadow: 0 12px 36px #252b1710
+        }
+
+        * {
+            box-sizing: border-box
+        }
+
+        body {
+            margin: 0;
+            background: var(--paper);
+            color: var(--ink);
+            font: 15px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif
+        }
+
+        button,
+        input,
+        textarea {
+            font: inherit
+        }
+
+        button {
+            cursor: pointer
+        }
+
+        .app {
+            min-height: 100vh;
+            display: grid;
+            grid-template-columns: 244px 1fr
+        }
+
+        .sidebar {
+            background: #fff;
+            border-right: 1px solid var(--line);
+            padding: 25px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 28px;
+            position: sticky;
+            top: 0;
+            height: 100vh
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 0 10px;
+            font-weight: 800;
+            font-size: 18px;
+            letter-spacing: -.5px
+        }
+
+        .brandmark {
+            width: 34px;
+            height: 34px;
+            border-radius: 11px;
+            background: var(--lime);
+            display: grid;
+            place-items: center;
+            font-size: 18px
+        }
+
+        .navlabel {
+            font-size: 10px;
+            color: #a1a49c;
+            font-weight: 800;
+            letter-spacing: 1.3px;
+            padding: 0 12px;
+            margin-bottom: 8px
+        }
+
+        .nav {
+            display: grid;
+            gap: 5px
+        }
+
+        .nav button {
+            border: 0;
+            background: transparent;
+            text-align: left;
+            padding: 11px 12px;
+            border-radius: 11px;
+            color: #666b62;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-weight: 600
+        }
+
+        .nav button.active,
+        .nav button:hover {
+            background: #f0f4e9;
+            color: #26351e
+        }
+
+        .nav .ico {
+            width: 20px;
+            text-align: center;
+            font-size: 17px
+        }
+
+        .sidebottom {
+            margin-top: auto;
+            border: 1px solid var(--line);
+            border-radius: 15px;
+            padding: 14px
+        }
+
+        .sidebottom small {
+            color: var(--muted)
+        }
+
+        .balance {
+            font-weight: 800;
+            font-size: 20px;
+            margin: 5px 0 10px
+        }
+
+        .main {
+            min-width: 0
+        }
+
+        .topbar {
+            height: 70px;
+            border-bottom: 1px solid var(--line);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 clamp(20px, 4vw, 54px);
+            background: #ffffffc9;
+            backdrop-filter: blur(10px);
+            position: sticky;
+            top: 0;
+            z-index: 5
+        }
+
+        .crumb {
+            font-size: 13px;
+            color: var(--muted)
+        }
+
+        .topright {
+            display: flex;
+            align-items: center;
+            gap: 12px
+        }
+
+        .walletpill {
+            border: 1px solid var(--line);
+            border-radius: 99px;
+            background: #fff;
+            padding: 8px 13px;
+            font-size: 13px;
+            font-weight: 700
+        }
+
+        .avatar {
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            background: #e6e9dd;
+            display: grid;
+            place-items: center;
+            font-weight: 700
+        }
+
+        .content {
+            max-width: 1120px;
+            margin: 0 auto;
+            padding: 38px clamp(20px, 4vw, 54px) 100px
+        }
+
+        .eyebrow {
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 1.5px;
+            color: #858b7c;
+            text-transform: uppercase
+        }
+
+        .heading {
+            font-size: clamp(26px, 3vw, 36px);
+            line-height: 1.15;
+            letter-spacing: -1.2px;
+            margin: 8px 0
+        }
+
+        .sub {
+            color: var(--muted);
+            margin: 8px 0 25px
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: 1.2fr .8fr;
+            gap: 18px
+        }
+
+        .card {
+            background: #fff;
+            border: 1px solid var(--line);
+            border-radius: 18px;
+            padding: 20px;
+            box-shadow: var(--shadow)
+        }
+
+        .hero {
+            background: #20271e;
+            color: #fff;
+            border-radius: 22px;
+            padding: 28px;
+            position: relative;
+            overflow: hidden;
+            min-height: 230px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between
+        }
+
+        .hero:after {
+            content: "✳";
+            position: absolute;
+            font-size: 190px;
+            right: 18px;
+            top: -40px;
+            color: #ffffff0b
+        }
+
+        .hero h2 {
+            font-size: 27px;
+            line-height: 1.2;
+            max-width: 410px;
+            letter-spacing: -.7px;
+            margin: 10px 0
+        }
+
+        .hero p {
+            color: #c6cdbf;
+            max-width: 400px
+        }
+
+        .hero .eyebrow {
+            color: #c9f36a
+        }
+
+        .btn {
+            border: 0;
+            border-radius: 11px;
+            padding: 11px 16px;
+            font-weight: 750;
+            background: var(--lime);
+            color: #1f2918;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px
+        }
+
+        .btn:hover {
+            filter: brightness(.97);
+            transform: translateY(-1px)
+        }
+
+        .btn.dark {
+            background: #252a22;
+            color: #fff
+        }
+
+        .btn.ghost {
+            background: #f3f4ef;
+            color: #333;
+            border: 1px solid var(--line)
+        }
+
+        .btn.outline {
+            background: #fff;
+            border: 1px solid var(--line);
+            color: #333
+        }
+
+        .btn.small {
+            padding: 8px 12px;
+            font-size: 12px;
+            border-radius: 9px
+        }
+
+        .btn.full {
+            width: 100%
+        }
+
+        .inputlabel {
+            font-size: 12px;
+            font-weight: 750;
+            display: block;
+            margin: 0 0 7px
+        }
+
+        .field {
+            width: 100%;
+            border: 1px solid #dedfd8;
+            border-radius: 11px;
+            padding: 13px 14px;
+            background: #fff;
+            outline: none;
+            color: var(--ink)
+        }
+
+        .field:focus {
+            border-color: #9dbd63;
+            box-shadow: 0 0 0 3px #c9f36a33
+        }
+
+        .textarea {
+            min-height: 95px;
+            resize: vertical
+        }
+
+        .row {
+            display: flex;
+            align-items: center;
+            gap: 10px
+        }
+
+        .between {
+            justify-content: space-between
+        }
+
+        .muted {
+            color: var(--muted)
+        }
+
+        .tiny {
+            font-size: 11px;
+            color: var(--muted)
+        }
+
+        .sectionhead {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin: 26px 0 13px
+        }
+
+        .sectionhead h3 {
+            font-size: 17px;
+            margin: 0;
+            letter-spacing: -.3px
+        }
+
+        .project {
+            display: flex;
+            gap: 14px;
+            align-items: center;
+            padding: 13px 0;
+            border-bottom: 1px solid var(--line)
+        }
+
+        .project:last-child {
+            border: 0
+        }
+
+        .thumb {
+            width: 62px;
+            height: 62px;
+            border-radius: 13px;
+            display: grid;
+            place-items: center;
+            font-size: 27px;
+            flex-shrink: 0;
+            background: linear-gradient(140deg, #e9ebdf, #cbd7b6)
+        }
+
+        .project strong {
+            display: block;
+            font-size: 14px
+        }
+
+        .status {
+            font-size: 11px;
+            color: #52703e;
+            background: #eff5e8;
+            padding: 4px 8px;
+            border-radius: 99px;
+            font-weight: 700
+        }
+
+        .status.gray {
+            color: #777;
+            background: #f2f2ef
+        }
+
+        .status.orange {
+            background: #fff3e7;
+            color: #a76425
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            margin-top: 17px
+        }
+
+        .stat {
+            background: #f7f8f4;
+            border-radius: 13px;
+            padding: 13px
+        }
+
+        .stat strong {
+            display: block;
+            font-size: 20px
+        }
+
+        .stat span {
+            font-size: 11px;
+            color: var(--muted)
+        }
+
+        .screen {
+            display: none
+        }
+
+        .screen.active {
+            display: block;
+            animation: fade .2s ease
+        }
+
+        @keyframes fade {
+            from {
+                opacity: .3;
+                transform: translateY(4px)
+            }
+
+            to {
+                opacity: 1;
+                transform: none
+            }
+        }
+
+        .steps {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            margin: 0 0 25px;
+            overflow: auto
+        }
+
+        .step {
+            font-size: 11px;
+            color: #999;
+            white-space: nowrap;
+            display: flex;
+            align-items: center;
+            gap: 7px
+        }
+
+        .step b {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            display: grid;
+            place-items: center;
+            background: #eceee8;
+            color: #6e7467;
+            font-size: 11px
+        }
+
+        .step.done {
+            color: #405b2c;
+            font-weight: 700
+        }
+
+        .step.done b,
+        .step.current b {
+            background: var(--lime);
+            color: #26351e
+        }
+
+        .step.current {
+            color: #222;
+            font-weight: 800
+        }
+
+        .step:not(:last-child):after {
+            content: "";
+            width: 25px;
+            height: 1px;
+            background: #ddd;
+            margin-left: 2px
+        }
+
+        .productrow {
+            display: flex;
+            gap: 18px;
+            align-items: flex-start
+        }
+
+        .productart {
+            width: 120px;
+            height: 130px;
+            border-radius: 15px;
+            background: linear-gradient(145deg, #e8e4d8, #c3bda9);
+            display: grid;
+            place-items: center;
+            font-size: 54px;
+            flex-shrink: 0
+        }
+
+        .fact {
+            padding: 12px 0;
+            border-bottom: 1px solid var(--line);
+            display: flex;
+            justify-content: space-between;
+            gap: 15px;
+            font-size: 13px
+        }
+
+        .fact:last-child {
+            border: 0
+        }
+
+        .fact span {
+            color: var(--muted)
+        }
+
+        .tag {
+            font-size: 10px;
+            border-radius: 6px;
+            background: #f1f3ec;
+            padding: 4px 7px;
+            color: #68745b;
+            font-weight: 700
+        }
+
+        .previewtop {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 18px
+        }
+
+        .miniart {
+            width: 46px;
+            height: 46px;
+            border-radius: 12px;
+            background: #e6e8dc;
+            display: grid;
+            place-items: center;
+            font-size: 24px
+        }
+
+        .previewlayout {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px
+        }
+
+        .feature {
+            background: #f7f8f4;
+            border-radius: 14px;
+            padding: 16px
+        }
+
+        .feature h4 {
+            margin: 0 0 8px;
+            font-size: 13px
+        }
+
+        .feature p {
+            margin: 0;
+            color: #62675e;
+            font-size: 13px
+        }
+
+        .feature .edit {
+            float: right;
+            border: 0;
+            background: transparent;
+            color: #687c4f;
+            font-size: 11px;
+            font-weight: 800
+        }
+
+        .character {
+            display: flex;
+            gap: 12px;
+            align-items: center
+        }
+
+        .characterpic {
+            height: 84px;
+            width: 70px;
+            border-radius: 11px;
+            background: linear-gradient(150deg, #e9d8c6, #b7c39f);
+            display: grid;
+            place-items: center;
+            font-size: 34px
+        }
+
+        .scene-list {
+            display: grid;
+            gap: 12px
+        }
+
+        .scene {
+            border: 1px solid var(--line);
+            border-radius: 15px;
+            padding: 14px;
+            display: grid;
+            grid-template-columns: 74px 1fr auto;
+            gap: 13px;
+            align-items: center
+        }
+
+        .sceneart {
+            width: 74px;
+            height: 80px;
+            border-radius: 10px;
+            background: linear-gradient(145deg, #e9e5d9, #c8d1b8);
+            display: grid;
+            place-items: center;
+            font-size: 29px
+        }
+
+        .scene h4 {
+            margin: 0;
+            font-size: 13px
+        }
+
+        .scene p {
+            font-size: 12px;
+            color: #686d64;
+            margin: 4px 0
+        }
+
+        .scene .edit {
+            border: 1px solid var(--line);
+            background: #fff;
+            border-radius: 9px;
+            padding: 7px 9px;
+            font-size: 11px;
+            font-weight: 750
+        }
+
+        .scenefoot {
+            display: flex;
+            gap: 7px;
+            flex-wrap: wrap;
+            margin-top: 6px
+        }
+
+        .pill {
+            border: 1px solid var(--line);
+            border-radius: 99px;
+            padding: 4px 8px;
+            font-size: 10px;
+            color: #777
+        }
+
+        .stickybar {
+            position: sticky;
+            bottom: 0;
+            background: #ffffffed;
+            backdrop-filter: blur(12px);
+            border-top: 1px solid var(--line);
+            padding: 14px 0;
+            margin-top: 22px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 15px
+        }
+
+        .assetgrid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 13px
+        }
+
+        .asset {
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            padding: 11px
+        }
+
+        .assetpic {
+            height: 115px;
+            border-radius: 10px;
+            background: linear-gradient(145deg, #e8e5d8, #c8d0bb);
+            display: grid;
+            place-items: center;
+            font-size: 42px;
+            margin-bottom: 10px
+        }
+
+        .asset strong {
+            font-size: 13px
+        }
+
+        .asset p {
+            font-size: 11px;
+            color: var(--muted);
+            margin: 3px 0 9px
+        }
+
+        .costrow {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px 0;
+            border-bottom: 1px solid var(--line);
+            font-size: 13px
+        }
+
+        .costrow.total {
+            font-weight: 850;
+            font-size: 17px;
+            border: 0;
+            padding-top: 15px
+        }
+
+        .walletbig {
+            background: #22291f;
+            color: #fff;
+            border-radius: 18px;
+            padding: 24px
+        }
+
+        .walletbig .amount {
+            font-size: 38px;
+            font-weight: 850;
+            letter-spacing: -1.5px;
+            margin: 6px 0
+        }
+
+        .walletbig p {
+            color: #c4cabc;
+            font-size: 12px;
+            margin: 0
+        }
+
+        .amounts {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+            margin: 12px 0
+        }
+
+        .amounts button {
+            background: #fff;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            padding: 12px 4px;
+            font-weight: 800
+        }
+
+        .amounts button.selected {
+            background: #f1f8e7;
+            border-color: #a6c66d
+        }
+
+        .method {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            border: 1px solid var(--line);
+            border-radius: 11px;
+            padding: 12px;
+            margin-top: 8px
+        }
+
+        .method input {
+            accent-color: #557b36
+        }
+
+        .method span {
+            font-size: 13px;
+            font-weight: 650
+        }
+
+        .timeline {
+            display: grid;
+            gap: 0
+        }
+
+        .event {
+            display: flex;
+            gap: 13px;
+            padding: 13px 0;
+            border-bottom: 1px solid var(--line)
+        }
+
+        .dot {
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            background: #9cc65b;
+            margin-top: 6px;
+            flex-shrink: 0
+        }
+
+        .event strong {
+            font-size: 13px
+        }
+
+        .event p {
+            margin: 2px 0;
+            color: var(--muted);
+            font-size: 11px
+        }
+
+        .progressbar {
+            height: 8px;
+            border-radius: 99px;
+            background: #eceee8;
+            overflow: hidden;
+            margin: 14px 0
+        }
+
+        .progressbar span {
+            display: block;
+            width: 68%;
+            height: 100%;
+            background: var(--lime);
+            border-radius: 99px
+        }
+
+        .modalback {
+            position: fixed;
+            inset: 0;
+            background: #1118;
+            z-index: 20;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 18px
+        }
+
+        .modalback.show {
+            display: flex
+        }
+
+        .modal {
+            background: #fff;
+            border-radius: 18px;
+            padding: 22px;
+            width: min(540px, 100%);
+            max-height: 90vh;
+            overflow: auto;
+            box-shadow: 0 25px 80px #0003
+        }
+
+        .modalhead {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px
+        }
+
+        .modalhead h3 {
+            margin: 0
+        }
+
+        .close {
+            border: 0;
+            background: #f1f2ed;
+            border-radius: 50%;
+            width: 32px;
+            height: 32px;
+            font-size: 18px
+        }
+
+        .toast {
+            position: fixed;
+            bottom: 24px;
+            left: 50%;
+            transform: translate(-50%, 20px);
+            opacity: 0;
+            pointer-events: none;
+            background: #242a20;
+            color: #fff;
+            padding: 11px 16px;
+            border-radius: 99px;
+            font-size: 12px;
+            z-index: 30;
+            transition: .2s
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translate(-50%, 0)
+        }
+
+        .mobilebar {
+            display: none
+        }
+
+        @media(max-width:850px) {
+            .app {
+                grid-template-columns: 1fr
+            }
+
+            .sidebar {
+                display: none
+            }
+
+            .mobilebar {
+                display: flex;
+                position: fixed;
+                bottom: 0;
+                left: 0;
+                right: 0;
+                background: #fff;
+                border-top: 1px solid var(--line);
+                z-index: 10;
+                justify-content: space-around;
+                padding: 8px 4px calc(8px + env(safe-area-inset-bottom))
+            }
+
+            .mobilebar button {
+                border: 0;
+                background: transparent;
+                color: #7c8177;
+                font-size: 10px;
+                display: grid;
+                gap: 2px;
+                justify-items: center
+            }
+
+            .mobilebar button.active {
+                color: #334b26;
+                font-weight: 800
+            }
+
+            .mobilebar span {
+                font-size: 19px
+            }
+
+            .content {
+                padding-top: 25px
+            }
+
+            .topbar {
+                height: 58px
+            }
+
+            .grid {
+                grid-template-columns: 1fr
+            }
+
+            .previewlayout {
+                grid-template-columns: 1fr
+            }
+
+            .assetgrid {
+                grid-template-columns: repeat(2, 1fr)
+            }
+
+            .stickybar {
+                bottom: 58px
+            }
+
+            .scene {
+                grid-template-columns: 62px 1fr
+            }
+
+            .sceneart {
+                width: 62px;
+                height: 70px
+            }
+
+            .scene .edit {
+                grid-column: 2;
+                justify-self: start
+            }
+
+            .stats {
+                grid-template-columns: repeat(3, 1fr)
+            }
+        }
+
+        @media(max-width:480px) {
+            .content {
+                padding-left: 15px;
+                padding-right: 15px
+            }
+
+            .hero {
+                padding: 22px;
+                min-height: 215px
+            }
+
+            .hero h2 {
+                font-size: 24px
+            }
+
+            .card {
+                padding: 16px
+            }
+
+            .productrow {
+                gap: 12px
+            }
+
+            .productart {
+                width: 88px;
+                height: 105px;
+                font-size: 42px
+            }
+
+            .assetgrid {
+                grid-template-columns: 1fr 1fr
+            }
+
+            .assetpic {
+                height: 90px
+            }
+
+            .amounts {
+                grid-template-columns: repeat(2, 1fr)
+            }
+
+            .topbar {
+                padding: 0 15px
+            }
+
+            .heading {
+                font-size: 27px
+            }
+
+            .stickybar .btn {
+                padding: 11px 12px;
+                font-size: 12px
+            }
+        }
+    </style>
 </head>
+
 <body>
-<div class="app">
-<aside class="sidebar">
- <div class="brand"><div class="brandmark">✳</div> AffiliateVideo</div>
- <div><div class="navlabel">WORKSPACE</div><nav class="nav">
-  <button class="active" data-go="product"><span class="ico">＋</span>สร้างวิดีโอใหม่</button>
-  <button data-go="projects"><span class="ico">▤</span>โปรเจกต์ของฉัน</button>
-  <button data-go="wallet"><span class="ico">◉</span>กระเป๋าเงิน</button>
- </nav></div>
- <div class="sidebottom"><small>ยอดเงินคงเหลือ</small><div class="balance" id="sideBalance">฿250.00</div><button class="btn small full" data-go="wallet">เติมเงินเข้ากระเป๋า +</button></div>
- <div class="tiny" style="padding:0 10px">Prototype v0.1 · Demo data</div>
-</aside>
-<main class="main">
-<header class="topbar"><div class="crumb" id="breadcrumb">Workspace / หน้าหลัก</div><div class="topright"><button class="walletpill" data-go="wallet">◉ <span id="topBalance">฿250.00</span></button><div class="avatar">U</div></div></header>
-<div class="content">
+    <div class="app">
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="brandmark">✳</div> AffiliateVideo
+            </div>
+            <div>
+                <nav class="nav">
+                    <button class="active" data-go="product"><span class="ico">＋</span>สร้างวิดีโอใหม่</button>
+                    <button data-go="projects"><span class="ico">▤</span>โปรเจกต์ของฉัน</button>
+                    <button data-go="wallet"><span class="ico">◉</span>กระเป๋าเงิน</button>
+                </nav>
+            </div>
+            <div class="sidebottom"><small>ยอดเงินคงเหลือ</small>
+                <div class="balance" id="sideBalance">฿250.00</div><button class="btn small full"
+                    data-go="wallet">เติมเงินเข้ากระเป๋า +</button>
+            </div>
+            <div class="tiny" style="padding:0 10px">Prototype v0.1 · Demo data</div>
+        </aside>
+        <main class="main">
+            <header class="topbar">
+                <div class="crumb" id="breadcrumb">Workspace / หน้าหลัก</div>
+                <div class="topright"><button class="walletpill" data-go="wallet">◉ <span
+                            id="topBalance">฿250.00</span></button>
+                    <div class="avatar">U</div>
+                </div>
+            </header>
+            <div class="content">
 
-<section class="screen active" id="product">
- <div class="steps"><div class="step current"><b>1</b>สินค้า</div><div class="step"><b>2</b>Creative Preview</div><div class="step"><b>3</b>Generate</div><div class="step"><b>4</b>Result</div></div>
- <div class="eyebrow">STEP 01 · PRODUCT INPUT</div><h1 class="heading">เริ่มจากสินค้าที่คุณอยากแนะนำ</h1><p class="sub">วางลิงก์สินค้า กำหนดตัวละคร (ถ้าต้องการ) แล้ว AI จะออกแบบ Creative Preview ให้ตรวจสอบก่อน Generate</p>
- <div class="card">
-  <label class="inputlabel">ลิงก์สินค้า (Shopee / Lazada / URL)</label><div class="row"><input class="field" id="productUrl" value="https://shopee.co.th/product/123456" placeholder="วางลิงก์สินค้าที่นี่"><button class="btn" id="pasteBtn">วางลิงก์</button></div>
-  <div style="margin-top:18px"><label class="inputlabel">อยากบอกอะไรกับ AI เพิ่มเติมไหม? <span class="muted" style="font-weight:400">(ไม่บังคับ)</span></label><textarea class="field textarea" placeholder="เช่น อยากได้คลิปแนวรีวิวจริงใจ ไม่ขายตรง กลุ่มเป้าหมายวัยทำงาน..."></textarea></div>
-  <div style="margin-top:17px"><label class="inputlabel">รูปแบบวิดีโอ</label><div class="row"><button class="btn small" type="button">9:16 · TikTok / Reels</button><button class="btn small ghost" type="button">1:1 · Square</button></div></div>
-  <div class="tiny" style="margin-top:13px">🔒 การวิเคราะห์สินค้าและวาง Creative Preview ไม่มีการเรียกใช้บริการ Generate ภาพหรือวิดีโอที่มีค่าใช้จ่าย</div>
- </div>
- <div class="card" style="margin-top:16px"><div class="row between"><strong>กำหนดใบหน้าตัวละคร (Character)</strong><span class="tag">OPTIONAL</span></div><p class="tiny">ระบุลักษณะใบหน้าที่ต้องการได้ หากเว้นว่าง AI Creative Director จะออกแบบให้เหมาะกับสินค้าและคอนเซปต์โดยอัตโนมัติ</p><label class="inputlabel" for="characterDescription">ลักษณะใบหน้าที่ต้องการ</label><textarea class="field" id="characterDescription" rows="2" placeholder="เช่น ผู้หญิงวัย 25 ปี ใบหน้ารูปไข่ ผมยาวสีน้ำตาล ลุคเป็นธรรมชาติ"></textarea><div class="choicegrid"><label class="method"><input type="radio" name="characterMode" value="ai" checked><span>ให้ AI ออกแบบตัวละครให้</span><span class="tiny" style="margin-left:auto">แนะนำ</span></label><label class="method"><input type="radio" name="characterMode" value="upload"><span>ใช้รูปใบหน้าของฉัน</span></label><label class="method"><input type="radio" name="characterMode" value="saved"><span>เลือก Character ที่บันทึกไว้</span></label></div><div id="characterUploadPanel" style="display:none;margin-top:12px"><label class="inputlabel">อัปโหลดรูปใบหน้า</label><input class="field" type="file" id="characterFile" accept="image/*"><label class="consent"><input type="checkbox" id="faceConsent">ฉันมีสิทธิ์ใช้รูปภาพนี้ และยินยอมให้นำไปประมวลผลเพื่อสร้างตัวละคร</label></div><div id="savedCharacterPanel" style="display:none;margin-top:12px"><label class="inputlabel">Character ที่บันทึกไว้</label><select class="field" id="savedCharacter"><option>ยังไม่มี Character ที่บันทึกไว้</option></select></div></div><div class="stickybar"><span class="tiny">วิเคราะห์สินค้าและคิดไอเดียได้ฟรี</span><button class="btn" id="productContinue">คิดไอเดียและดู Creative Preview →</button></div>
-</section>
+                <section class="screen active" id="product">
+                    <div class="steps">
+                        <div class="step current"><b>1</b>Product</div>
+                        <div class="step"><b>2</b>Creative Preview</div>
+                        <div class="step"><b>3</b>Generate</div>
+                        <div class="step"><b>4</b>Result</div>
+                    </div>
+                    <div class="eyebrow">STEP 01 · PRODUCT INPUT</div>
+                    <h1 class="heading">เริ่มจากสินค้าที่คุณอยากแนะนำ</h1>
+                    <p class="sub">วางลิงก์สินค้า กำหนดตัวละคร (ถ้าต้องการ) แล้ว AI จะออกแบบ Creative Preview
+                        ให้ตรวจสอบก่อน Generate</p>
+                    <div class="card">
+                        <label class="inputlabel">ลิงก์สินค้า Shopee</label>
+                        <div class="row"><input class="field" id="productUrl"
+                                value="https://shopee.co.th/product/123456" placeholder="วางลิงก์สินค้าที่นี่"><button
+                                class="btn" id="getProductDataBtn">ดึงข้อมูลสินค้า</button></div>
+                        <div style="margin-top:18px"><label class="inputlabel">อยากบอกอะไรกับ AI เพิ่มเติมไหม? <span
+                                    class="muted" style="font-weight:400">(ไม่บังคับ)</span></label><textarea
+                                class="field textarea"
+                                placeholder="เช่น อยากได้คลิปแนวรีวิวจริงใจ ไม่ขายตรง กลุ่มเป้าหมายวัยทำงาน..."></textarea>
+                        </div>
+                        <div style="margin-top:17px"><label class="inputlabel">รูปแบบวิดีโอ</label>
+                            <div class="row"><button class="btn small" type="button">9:16 · TikTok /
+                                    Reels</button><button class="btn small ghost" type="button">1:1 · Square</button>
+                            </div>
+                        </div>
+                        <div class="tiny" style="margin-top:13px">🔒 การวิเคราะห์สินค้าและวาง Creative Preview
+                            ไม่มีการเรียกใช้บริการ Generate ภาพหรือวิดีโอที่มีค่าใช้จ่าย</div>
+                    </div>
+                    <div class="card" style="margin-top:16px">
+                        <div class="row between"><strong>กำหนดใบหน้าตัวละคร (Character)</strong><span
+                                class="tag">OPTIONAL</span></div>
+                        <p class="tiny">ระบุลักษณะใบหน้าที่ต้องการได้ หากเว้นว่าง AI Creative Director
+                            จะออกแบบให้เหมาะกับสินค้าและคอนเซปต์โดยอัตโนมัติ</p><label class="inputlabel"
+                            for="characterDescription">ลักษณะใบหน้าที่ต้องการ</label><textarea class="field"
+                            id="characterDescription" rows="2"
+                            placeholder="เช่น ผู้หญิงวัย 25 ปี ใบหน้ารูปไข่ ผมยาวสีน้ำตาล ลุคเป็นธรรมชาติ"></textarea>
+                        <div class="choicegrid"><label class="method"><input type="radio" name="characterMode"
+                                    value="ai" checked><span>ให้ AI ออกแบบตัวละครให้</span><span class="tiny"
+                                    style="margin-left:auto">แนะนำ</span></label><label class="method"><input
+                                    type="radio" name="characterMode"
+                                    value="upload"><span>ใช้รูปใบหน้าของฉัน</span></label><label class="method"><input
+                                    type="radio" name="characterMode" value="saved"><span>เลือก Character
+                                    ที่บันทึกไว้</span></label></div>
+                        <div id="characterUploadPanel" style="display:none;margin-top:12px"><label
+                                class="inputlabel">อัปโหลดรูปใบหน้า</label><input class="field" type="file"
+                                id="characterFile" accept="image/*"><label class="consent"><input type="checkbox"
+                                    id="faceConsent">ฉันมีสิทธิ์ใช้รูปภาพนี้
+                                และยินยอมให้นำไปประมวลผลเพื่อสร้างตัวละคร</label></div>
+                        <div id="savedCharacterPanel" style="display:none;margin-top:12px"><label
+                                class="inputlabel">Character ที่บันทึกไว้</label><select class="field"
+                                id="savedCharacter">
+                                <option>ยังไม่มี Character ที่บันทึกไว้</option>
+                            </select></div>
+                    </div>
+                    <div class="stickybar">
+                        <button class="btn full" id="productContinue">Creative Preview</button>
+                    </div>
+                </section>
 
 
-<section class="screen" id="creative">
- <div class="steps"><div class="step done"><b>✓</b>สินค้า</div><div class="step current"><b>2</b>Creative Preview</div><div class="step"><b>3</b>Generate</div><div class="step"><b>4</b>Result</div></div>
- <div class="previewtop"><div class="miniart">🧴</div><div style="flex:1"><div class="eyebrow">CREATIVE PREVIEW · REVISION 01</div><strong>เซรั่ม Vitamin C — Morning Routine</strong><div class="tiny">AI Creative Director · ร่างแผนสร้างสรรค์</div></div><span class="status orange">รออนุมัติ</span></div>
- <h1 class="heading">นี่คือไอเดียที่ AI คิดให้คุณ</h1><p class="sub">ตรวจดูภาพรวมก่อน หากไม่ชอบส่วนไหน กดแก้เฉพาะส่วนนั้นได้เลย</p>
- <div class="previewlayout">
-  <div class="feature"><button class="edit" data-edit="concept">✎ แก้ไข</button><h4>💡 Creative Concept</h4><p><b>“เช้าที่อยากดูแลตัวเองให้ดีขึ้น”</b><br>เล่าเป็น Morning Routine แบบเป็นธรรมชาติ ให้สินค้าเป็นส่วนหนึ่งของกิจวัตร ไม่เปิดคลิปด้วยการขายตรง</p></div>
-  <div class="feature"><button class="edit" data-edit="audience">✎ แก้ไข</button><h4>🎯 กลุ่มเป้าหมาย</h4><p>วัยทำงานอายุ 22–35 ปี สนใจดูแลผิวและชอบคอนเทนต์ไลฟ์สไตล์ที่ดูจริงใจ</p></div>
-  <div class="feature"><button class="edit" data-edit="character">✎ แก้ไข</button><h4>🧑‍🎨 ตัวละครหลัก</h4><div class="character"><div class="characterpic">👩🏻</div><p>หญิงวัยทำงาน ลุคธรรมชาติ เป็นกันเอง เสื้อผ้าโทนครีม<br><span class="tiny">Character reference · v1</span></p></div></div>
-  <div class="feature"><button class="edit" data-edit="visual">✎ แก้ไข</button><h4>🎬 Visual Direction</h4><p>ห้องนอนแสงเช้า โทนอุ่นครีม-เขียว กล้อง handheld เบา ๆ ภาพ lifestyle กึ่ง cinematic</p></div>
-  <div class="feature"><button class="edit" data-edit="script">✎ แก้ไข</button><h4>🎙 Hook & Script</h4><p>“ช่วงนี้เราเริ่มกลับมาใส่ใจตัวเองตั้งแต่ตอนเช้า...”<br><span class="tiny">เสียงผู้หญิง · ภาษาไทย · เป็นธรรมชาติ</span></p></div>
-  <div class="feature"><button class="edit" data-edit="audio">✎ แก้ไข</button><h4>♫ Audio Direction</h4><p>เสียงบรรยากาศยามเช้า ดนตรี acoustic เบา ๆ และเสียงเปิดฝาขวด / วางผลิตภัณฑ์</p></div>
- </div>
- <div class="sectionhead"><h3>Storyboard · 3 Scenes</h3><span class="tiny">รวม 15 วินาที</span></div>
- <div class="scene-list">
-  <article class="scene"><div class="sceneart">🌤️</div><div><div class="row"><span class="tag">SCENE 01 · HOOK</span><span class="tiny">0–5 sec</span></div><h4>เริ่มต้นเช้าวันใหม่</h4><p>ตัวละครเปิดม่าน แสงเช้าส่องเข้ามา ก่อนหยิบผลิตภัณฑ์ขึ้นมาดู</p><div class="scenefoot"><span class="pill">Medium close-up</span><span class="pill">Slow push-in</span></div></div><button class="edit" data-scene="1">✎ แก้ Scene</button></article>
-  <article class="scene"><div class="sceneart">🧴</div><div><div class="row"><span class="tag">SCENE 02 · PRODUCT</span><span class="tiny">5–10 sec</span></div><h4>ช่วงเวลาที่ดูแลตัวเอง</h4><p>Close-up ผลิตภัณฑ์บนโต๊ะ ตัวละครหยดเซรั่มลงบนปลายนิ้ว (อ้างอิงภาพสินค้า)</p><div class="scenefoot"><span class="pill">Product close-up</span><span class="pill">Gentle pan</span></div></div><button class="edit" data-scene="2">✎ แก้ Scene</button></article>
-  <article class="scene"><div class="sceneart">☀️</div><div><div class="row"><span class="tag">SCENE 03 · CTA</span><span class="tiny">10–15 sec</span></div><h4>ชวนเริ่ม Routine ของตัวเอง</h4><p>ตัวละครยิ้มให้กล้อง วางผลิตภัณฑ์ในเฟรม พร้อมข้อความชวนดูรายละเอียด</p><div class="scenefoot"><span class="pill">Medium shot</span><span class="pill">Static</span></div></div><button class="edit" data-scene="3">✎ แก้ Scene</button></article>
- </div>
- <div class="card" style="margin-top:16px;background:#f6f8f1"><div class="row"><span style="font-size:20px">✦</span><strong>ทำไม AI ถึงเลือกไอเดียนี้?</strong></div><p class="muted" style="font-size:13px;margin-bottom:0">รูปแบบ Routine ทำให้ผู้ชมเข้าใจบริบทการใช้สินค้าได้เร็ว และเปิดพื้นที่ให้เล่าเรื่องอย่างเป็นธรรมชาติ โดยไม่ต้องพึ่งคำกล่าวอ้างที่ยังไม่ยืนยัน</p></div>
- <div class="sectionhead"><h3>Reference Assets</h3><span class="tiny">ภาพอ้างอิงสำหรับ Reference-to-Video</span></div><div class="assetgrid"><div class="asset"><div class="assetpic">🧴</div><strong>Product</strong><p>ภาพสินค้าต้นฉบับ</p><span class="status">พร้อมใช้</span></div><div class="asset"><div class="assetpic">👩🏻</div><strong>Character</strong><p>ใบหน้าและลุคตัวละคร</p><span class="status">Preview</span></div><div class="asset"><div class="assetpic">🪟</div><strong>Scene</strong><p>ฉากและสภาพแวดล้อม</p><span class="status">Preview</span></div><div class="asset"><div class="assetpic">🎨</div><strong>Style</strong><p>โทนสีและ Visual Style</p><span class="status">Preview</span></div><div class="asset"><div class="assetpic">👜</div><strong>Props</strong><p>วัตถุประกอบฉาก</p><span class="status">Preview</span></div></div><div class="card" style="margin-top:16px"><div class="row between"><strong>บันทึก Assets เพื่อใช้ในโปรเจกต์ถัดไป</strong><span class="tag">OPTIONAL</span></div><div class="row" style="flex-wrap:wrap;margin-top:10px"><label class="method"><input type="checkbox" checked>บันทึก Character</label><label class="method"><input type="checkbox">บันทึก Scene</label><label class="method"><input type="checkbox">บันทึก Style</label></div><p class="tiny" style="margin-bottom:0">ภาพใน Prototype เป็นภาพตัวอย่างแทนตำแหน่ง Asset จริง การสร้างภาพอ้างอิงจริงจะเริ่มหลังยืนยันค่าใช้จ่ายเท่านั้น</p></div><div class="card" style="margin-top:16px"><div class="row between"><strong>ประมาณการค่าใช้จ่าย</strong><span class="tag">R2V · 1080P</span></div><div class="costrow"><span>Scene 01 · 5 sec</span><b>฿34.00</b></div><div class="costrow"><span>Scene 02 · 5 sec</span><b>฿34.00</b></div><div class="costrow"><span>Scene 03 · 5 sec</span><b>฿34.00</b></div><div class="costrow"><span>ภาพอ้างอิง / เสียง / อื่น ๆ</span><b>฿8.00</b></div><div class="costrow total"><span>ยอดประมาณการ</span><span>฿110.00</span></div><div class="tiny">ราคาจำลองสำหรับ Prototype ไม่ใช่ราคาผู้ให้บริการจริง · ระบบจริงต้องแสดงราคาก่อนเริ่มงานทุกครั้ง</div><hr style="border:0;border-top:1px solid var(--line);margin:14px 0"><div class="costrow"><span>Wallet balance</span><b id="confirmBalance">฿250.00</b></div><div class="costrow"><span>คงเหลือหลังทำรายการ (ประมาณ)</span><b id="afterBalance">฿140.00</b></div></div><div class="stickybar"><div><div class="tiny">ยังไม่เริ่ม Generate และยังไม่มีการหักเงิน</div><b>ยอดประมาณ ฿110.00</b></div><button class="btn" id="approveBtn">ยืนยันและเริ่ม Generate</button></div>
-</section>
+                <section class="screen" id="creative">
+                    <div class="steps">
+                        <div class="step done"><b>✓</b>Product</div>
+                        <div class="step current"><b>2</b>Creative Preview</div>
+                        <div class="step"><b>3</b>Generate</div>
+                        <div class="step"><b>4</b>Result</div>
+                    </div>
+                    <div class="previewtop">
+                        <div class="miniart">🧴</div>
+                        <div style="flex:1">
+                            <div class="eyebrow">CREATIVE PREVIEW · REVISION 01</div><strong>เซรั่ม Vitamin C — Morning
+                                Routine</strong>
+                            <div class="tiny">AI Creative Director · ร่างแผนสร้างสรรค์</div>
+                        </div><span class="status orange">รออนุมัติ</span>
+                    </div>
+                    <h1 class="heading">นี่คือไอเดียที่ AI คิดให้คุณ</h1>
+                    <p class="sub">ตรวจดูภาพรวมก่อน หากไม่ชอบส่วนไหน กดแก้เฉพาะส่วนนั้นได้เลย</p>
+                    <div class="previewlayout">
+                        <div class="feature"><button class="edit" data-edit="concept">✎ แก้ไข</button>
+                            <h4>💡 Creative Concept</h4>
+                            <p><b>“เช้าที่อยากดูแลตัวเองให้ดีขึ้น”</b><br>เล่าเป็น Morning Routine แบบเป็นธรรมชาติ
+                                ให้สินค้าเป็นส่วนหนึ่งของกิจวัตร ไม่เปิดคลิปด้วยการขายตรง</p>
+                        </div>
+                        <div class="feature"><button class="edit" data-edit="audience">✎ แก้ไข</button>
+                            <h4>🎯 กลุ่มเป้าหมาย</h4>
+                            <p>วัยทำงานอายุ 22–35 ปี สนใจดูแลผิวและชอบคอนเทนต์ไลฟ์สไตล์ที่ดูจริงใจ</p>
+                        </div>
+                        <div class="feature"><button class="edit" data-edit="character">✎ แก้ไข</button>
+                            <h4>🧑‍🎨 ตัวละครหลัก</h4>
+                            <div class="character">
+                                <div class="characterpic">👩🏻</div>
+                                <p>หญิงวัยทำงาน ลุคธรรมชาติ เป็นกันเอง เสื้อผ้าโทนครีม<br><span class="tiny">Character
+                                        reference · v1</span></p>
+                            </div>
+                        </div>
+                        <div class="feature"><button class="edit" data-edit="visual">✎ แก้ไข</button>
+                            <h4>🎬 Visual Direction</h4>
+                            <p>ห้องนอนแสงเช้า โทนอุ่นครีม-เขียว กล้อง handheld เบา ๆ ภาพ lifestyle กึ่ง cinematic</p>
+                        </div>
+                        <div class="feature"><button class="edit" data-edit="script">✎ แก้ไข</button>
+                            <h4>🎙 Hook & Script</h4>
+                            <p>“ช่วงนี้เราเริ่มกลับมาใส่ใจตัวเองตั้งแต่ตอนเช้า...”<br><span class="tiny">เสียงผู้หญิง ·
+                                    ภาษาไทย · เป็นธรรมชาติ</span></p>
+                        </div>
+                        <div class="feature"><button class="edit" data-edit="audio">✎ แก้ไข</button>
+                            <h4>♫ Audio Direction</h4>
+                            <p>เสียงบรรยากาศยามเช้า ดนตรี acoustic เบา ๆ และเสียงเปิดฝาขวด / วางผลิตภัณฑ์</p>
+                        </div>
+                    </div>
+                    <div class="sectionhead">
+                        <h3>Storyboard · 3 Scenes</h3><span class="tiny">รวม 15 วินาที</span>
+                    </div>
+                    <div class="scene-list">
+                        <article class="scene">
+                            <div class="sceneart">🌤️</div>
+                            <div>
+                                <div class="row"><span class="tag">SCENE 01 · HOOK</span><span class="tiny">0–5
+                                        sec</span></div>
+                                <h4>เริ่มต้นเช้าวันใหม่</h4>
+                                <p>ตัวละครเปิดม่าน แสงเช้าส่องเข้ามา ก่อนหยิบผลิตภัณฑ์ขึ้นมาดู</p>
+                                <div class="scenefoot"><span class="pill">Medium close-up</span><span class="pill">Slow
+                                        push-in</span></div>
+                            </div><button class="edit" data-scene="1">✎ แก้ Scene</button>
+                        </article>
+                        <article class="scene">
+                            <div class="sceneart">🧴</div>
+                            <div>
+                                <div class="row"><span class="tag">SCENE 02 · PRODUCT</span><span class="tiny">5–10
+                                        sec</span></div>
+                                <h4>ช่วงเวลาที่ดูแลตัวเอง</h4>
+                                <p>Close-up ผลิตภัณฑ์บนโต๊ะ ตัวละครหยดเซรั่มลงบนปลายนิ้ว (อ้างอิงภาพสินค้า)</p>
+                                <div class="scenefoot"><span class="pill">Product close-up</span><span
+                                        class="pill">Gentle pan</span></div>
+                            </div><button class="edit" data-scene="2">✎ แก้ Scene</button>
+                        </article>
+                        <article class="scene">
+                            <div class="sceneart">☀️</div>
+                            <div>
+                                <div class="row"><span class="tag">SCENE 03 · CTA</span><span class="tiny">10–15
+                                        sec</span></div>
+                                <h4>ชวนเริ่ม Routine ของตัวเอง</h4>
+                                <p>ตัวละครยิ้มให้กล้อง วางผลิตภัณฑ์ในเฟรม พร้อมข้อความชวนดูรายละเอียด</p>
+                                <div class="scenefoot"><span class="pill">Medium shot</span><span
+                                        class="pill">Static</span></div>
+                            </div><button class="edit" data-scene="3">✎ แก้ Scene</button>
+                        </article>
+                    </div>
+                    <div class="card" style="margin-top:16px;background:#f6f8f1">
+                        <div class="row"><span style="font-size:20px">✦</span><strong>ทำไม AI
+                                ถึงเลือกไอเดียนี้?</strong></div>
+                        <p class="muted" style="font-size:13px;margin-bottom:0">รูปแบบ Routine
+                            ทำให้ผู้ชมเข้าใจบริบทการใช้สินค้าได้เร็ว และเปิดพื้นที่ให้เล่าเรื่องอย่างเป็นธรรมชาติ
+                            โดยไม่ต้องพึ่งคำกล่าวอ้างที่ยังไม่ยืนยัน</p>
+                    </div>
+                    <div class="sectionhead">
+                        <h3>Reference Assets</h3><span class="tiny">ภาพอ้างอิงสำหรับ Reference-to-Video</span>
+                    </div>
+                    <div class="assetgrid">
+                        <div class="asset">
+                            <div class="assetpic">🧴</div><strong>Product</strong>
+                            <p>ภาพสินค้าต้นฉบับ</p><span class="status">พร้อมใช้</span>
+                        </div>
+                        <div class="asset">
+                            <div class="assetpic">👩🏻</div><strong>Character</strong>
+                            <p>ใบหน้าและลุคตัวละคร</p><span class="status">Preview</span>
+                        </div>
+                        <div class="asset">
+                            <div class="assetpic">🪟</div><strong>Scene</strong>
+                            <p>ฉากและสภาพแวดล้อม</p><span class="status">Preview</span>
+                        </div>
+                        <div class="asset">
+                            <div class="assetpic">🎨</div><strong>Style</strong>
+                            <p>โทนสีและ Visual Style</p><span class="status">Preview</span>
+                        </div>
+                        <div class="asset">
+                            <div class="assetpic">👜</div><strong>Props</strong>
+                            <p>วัตถุประกอบฉาก</p><span class="status">Preview</span>
+                        </div>
+                    </div>
+                    <div class="card" style="margin-top:16px">
+                        <div class="row between"><strong>บันทึก Assets เพื่อใช้ในโปรเจกต์ถัดไป</strong><span
+                                class="tag">OPTIONAL</span>
+                        </div>
+                        <div class="row" style="flex-wrap:wrap;margin-top:10px"><label class="method"><input
+                                    type="checkbox" checked>บันทึก
+                                Character</label><label class="method"><input type="checkbox">บันทึก Scene</label><label
+                                class="method"><input type="checkbox">บันทึก Style</label></div>
+                        <p class="tiny" style="margin-bottom:0">ภาพใน Prototype เป็นภาพตัวอย่างแทนตำแหน่ง Asset จริง
+                            การสร้างภาพอ้างอิงจริงจะเริ่มหลังยืนยันค่าใช้จ่ายเท่านั้น</p>
+                    </div>
+                    <div class="card" style="margin-top:16px">
+                        <div class="costrow total"><span>ประมาณการค่าใช้จ่าย</span><span>฿110.00</span></div>
+                        <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
+                        <div class="costrow"><span>Wallet balance</span><b id="confirmBalance">฿250.00</b></div>
+                        <div class="costrow"><span>คงเหลือหลังทำรายการ (ประมาณ)</span><b id="afterBalance">฿140.00</b>
+                        </div>
+                    </div>
+                    <div class="stickybar">
+                        <button class="btn full" id="approveBtn">Generate Video</button>
+                    </div>
+                </section>
 
 
 
-<section class="screen" id="progress">
- <div class="eyebrow">GENERATION IN PROGRESS</div><h1 class="heading">กำลังสร้างวิดีโอของคุณ</h1><p class="sub">แต่ละ Scene ทำงานแยกกัน หากมี Scene ล้มเหลว ระบบจะให้ลองใหม่เฉพาะ Scene นั้น</p>
- <div class="card"><div class="row between"><strong>เซรั่ม Vitamin C · R2V 1080p</strong><span class="status orange">กำลังประมวลผล</span></div><div class="progressbar"><span></span></div><div class="tiny">จำลองความคืบหน้า 2 จาก 3 Scenes</div>
-  <div class="event"><div class="dot"></div><div><strong>Scene 01 · สำเร็จ</strong><p>วิดีโอพร้อมใช้งาน · 5 sec</p></div><span class="status">Done</span></div>
-  <div class="event"><div class="dot" style="background:#e8ad60"></div><div><strong>Scene 02 · กำลังสร้าง</strong><p>กำลังประมวลผล Reference-to-Video</p></div><span class="status orange">Running</span></div>
-  <div class="event"><div class="dot" style="background:#d9ddd2"></div><div><strong>Scene 03 · รอคิว</strong><p>จะเริ่มหลัง Scene ก่อนหน้าเสร็จ</p></div><span class="status gray">Queued</span></div>
- </div>
- <div class="stickybar"><span class="tiny">คุณสามารถออกจากหน้านี้ได้ในระบบจริง</span><button class="btn" data-go="result">ดูตัวอย่างผลลัพธ์ →</button></div>
-</section>
+                <section class="screen" id="progress">
+                    <div class="eyebrow">GENERATION IN PROGRESS</div>
+                    <h1 class="heading">กำลังสร้างวิดีโอของคุณ</h1>
+                    <p class="sub">แต่ละ Scene ทำงานแยกกัน หากมี Scene ล้มเหลว ระบบจะให้ลองใหม่เฉพาะ Scene นั้น</p>
+                    <div class="card">
+                        <div class="row between"><strong>เซรั่ม Vitamin C · R2V 1080p</strong><span
+                                class="status orange">กำลังประมวลผล</span></div>
+                        <div class="progressbar"><span></span></div>
+                        <div class="tiny">จำลองความคืบหน้า 2 จาก 3 Scenes</div>
+                        <div class="event">
+                            <div class="dot"></div>
+                            <div><strong>Scene 01 · สำเร็จ</strong>
+                                <p>วิดีโอพร้อมใช้งาน · 5 sec</p>
+                            </div><span class="status">Done</span>
+                        </div>
+                        <div class="event">
+                            <div class="dot" style="background:#e8ad60"></div>
+                            <div><strong>Scene 02 · กำลังสร้าง</strong>
+                                <p>กำลังประมวลผล Reference-to-Video</p>
+                            </div><span class="status orange">Running</span>
+                        </div>
+                        <div class="event">
+                            <div class="dot" style="background:#d9ddd2"></div>
+                            <div><strong>Scene 03 · รอคิว</strong>
+                                <p>จะเริ่มหลัง Scene ก่อนหน้าเสร็จ</p>
+                            </div><span class="status gray">Queued</span>
+                        </div>
+                    </div>
+                    <div class="stickybar"><span class="tiny">คุณสามารถออกจากหน้านี้ได้ในระบบจริง</span><button
+                            class="btn" data-go="result">ดูตัวอย่างผลลัพธ์ →</button></div>
+                </section>
 
-<section class="screen" id="result">
- <div class="eyebrow">YOUR VIDEO IS READY</div><h1 class="heading">วิดีโอของคุณพร้อมแล้ว 🎉</h1><p class="sub">นี่คือตัวอย่างหน้าผลลัพธ์หลัง Generate เสร็จ</p>
- <div class="grid">
-  <div class="card" style="text-align:center"><div style="margin:auto;width:min(260px,100%);aspect-ratio:9/13;border-radius:16px;background:linear-gradient(155deg,#e7dfcc,#a9b998);display:grid;place-items:center;font-size:70px">▶️<div style="font-size:12px;color:#3c4935">VIDEO PREVIEW</div></div><div class="row" style="justify-content:center;margin-top:14px"><button class="btn">↓ บันทึกวิดีโอ</button><button class="btn ghost">แชร์</button></div></div>
-  <div class="card"><div class="row between"><strong>สรุปค่าใช้จ่าย</strong><span class="status">สำเร็จ</span></div><div class="costrow"><span>ยอดประมาณการ</span><b>฿110.00</b></div><div class="costrow"><span>ค่าใช้จ่ายจริง (ตัวอย่าง)</span><b>฿104.00</b></div><div class="costrow"><span>คืนเงินส่วนต่าง</span><b style="color:#547d35">+฿6.00</b></div><div class="costrow total"><span>หักจาก Wallet</span><b>฿104.00</b></div><p class="tiny">Receipt #DEMO-000128 · Pricing version demo</p><button class="btn ghost full" data-go="wallet">ดูรายการ Wallet</button></div>
- </div>
- <div class="stickybar"><button class="btn ghost" data-go="projects">กลับไปโปรเจกต์</button><button class="btn" data-go="product">สร้างวิดีโอใหม่ +</button></div>
-</section>
+                <section class="screen" id="result">
+                    <div class="eyebrow">YOUR VIDEO IS READY</div>
+                    <h1 class="heading">วิดีโอของคุณพร้อมแล้ว 🎉</h1>
+                    <p class="sub">นี่คือตัวอย่างหน้าผลลัพธ์หลัง Generate เสร็จ</p>
+                    <div class="grid">
+                        <div class="card" style="text-align:center">
+                            <div
+                                style="margin:auto;width:min(260px,100%);aspect-ratio:9/13;border-radius:16px;background:linear-gradient(155deg,#e7dfcc,#a9b998);display:grid;place-items:center;font-size:70px">
+                                ▶️<div style="font-size:12px;color:#3c4935">VIDEO PREVIEW</div>
+                            </div>
+                            <div class="row" style="justify-content:center;margin-top:14px"><button class="btn">↓
+                                    บันทึกวิดีโอ</button><button class="btn ghost">แชร์</button></div>
+                        </div>
+                        <div class="card">
+                            <div class="row between"><strong>สรุปค่าใช้จ่าย</strong><span class="status">สำเร็จ</span>
+                            </div>
+                            <div class="costrow"><span>ยอดประมาณการ</span><b>฿110.00</b></div>
+                            <div class="costrow"><span>ค่าใช้จ่ายจริง (ตัวอย่าง)</span><b>฿104.00</b></div>
+                            <div class="costrow"><span>คืนเงินส่วนต่าง</span><b style="color:#547d35">+฿6.00</b></div>
+                            <div class="costrow total"><span>หักจาก Wallet</span><b>฿104.00</b></div>
+                            <p class="tiny">Receipt #DEMO-000128 · Pricing version demo</p><button
+                                class="btn ghost full" data-go="wallet">ดูรายการ Wallet</button>
+                        </div>
+                    </div>
+                    <div class="stickybar"><button class="btn ghost" data-go="projects">กลับไปโปรเจกต์</button><button
+                            class="btn" data-go="product">สร้างวิดีโอใหม่ +</button></div>
+                </section>
 
-<section class="screen" id="wallet">
- <div class="eyebrow">YOUR MONEY · THB WALLET</div><h1 class="heading">กระเป๋าเงินของฉัน</h1><p class="sub">เติมเงินจริงไว้ล่วงหน้า แล้วใช้ตามค่า Generate จริง ไม่มีแพ็กเกจเครดิตหรือค่าสมาชิกรายเดือน</p>
- <div class="grid">
-  <div class="walletbig"><div class="eyebrow" style="color:#c9f36a">AVAILABLE BALANCE</div><div class="amount" id="walletBalance">฿250.00</div><p>ยอดเงินพร้อมใช้งาน · THB</p><div class="row between" style="margin-top:20px"><span class="tiny" style="color:#c4cabc">ยอดที่ถูก Reserve</span><b>฿0.00</b></div></div>
-  <div class="card"><strong>เติมเงินเข้ากระเป๋า</strong><p class="tiny">เลือกจำนวนเงินหรือระบุเอง · ขั้นต่ำ ฿100</p><div class="amounts" id="amountButtons"><button class="selected" data-amount="100">฿100</button><button data-amount="200">฿200</button><button data-amount="500">฿500</button><button data-amount="1000">฿1,000</button></div><label class="inputlabel">จำนวนเงินที่ต้องการเติม (บาท)</label><input class="field" type="number" min="100" id="topupAmount" value="100"><div style="margin-top:14px"><label class="inputlabel">ช่องทางชำระเงิน</label><label class="method"><input type="radio" name="pay" checked><span>PromptPay QR</span><span style="margin-left:auto">▦</span></label><label class="method"><input type="radio" name="pay"><span>บัตรเครดิต / เดบิต</span><span style="margin-left:auto">💳</span></label></div><button class="btn full" style="margin-top:16px" id="topupBtn">ดำเนินการเติมเงิน</button><p class="tiny" style="margin:10px 0 0">ตัวอย่าง Prototype: ไม่เชื่อมต่อ Payment Gateway และไม่มีการชำระเงินจริง</p></div>
- </div>
- <div class="sectionhead"><h3>ประวัติรายการ</h3><span class="tiny">รายการล่าสุด</span></div><div class="card"><div class="event"><div class="dot"></div><div style="flex:1"><strong>เติมเงินเข้ากระเป๋า</strong><p>วันนี้ · Demo transaction</p></div><b style="color:#527a35">+฿250.00</b></div><div class="event"><div class="dot" style="background:#d7a46a"></div><div style="flex:1"><strong>ค่าการสร้างวิดีโอ</strong><p>ตัวอย่างรายการ · Capture</p></div><b>−฿104.00</b></div></div>
-</section>
+                <section class="screen" id="wallet">
+                    <div class="eyebrow">YOUR MONEY · THB WALLET</div>
+                    <h1 class="heading">กระเป๋าเงินของฉัน</h1>
+                    <p class="sub">เติมเงินจริงไว้ล่วงหน้า แล้วใช้ตามค่า Generate จริง
+                        ไม่มีแพ็กเกจเครดิตหรือค่าสมาชิกรายเดือน</p>
+                    <div class="grid">
+                        <div class="walletbig">
+                            <div class="eyebrow" style="color:#c9f36a">AVAILABLE BALANCE</div>
+                            <div class="amount" id="walletBalance">฿250.00</div>
+                            <p>ยอดเงินพร้อมใช้งาน · THB</p>
+                            <div class="row between" style="margin-top:20px"><span class="tiny"
+                                    style="color:#c4cabc">ยอดที่ถูก Reserve</span><b>฿0.00</b></div>
+                        </div>
+                        <div class="card"><strong>เติมเงินเข้ากระเป๋า</strong>
+                            <p class="tiny">เลือกจำนวนเงินหรือระบุเอง · ขั้นต่ำ ฿100</p>
+                            <div class="amounts" id="amountButtons"><button class="selected"
+                                    data-amount="100">฿100</button><button data-amount="200">฿200</button><button
+                                    data-amount="500">฿500</button><button data-amount="1000">฿1,000</button></div>
+                            <label class="inputlabel">จำนวนเงินที่ต้องการเติม (บาท)</label><input class="field"
+                                type="number" min="100" id="topupAmount" value="100">
+                            <div style="margin-top:14px"><label class="inputlabel">ช่องทางชำระเงิน</label><label
+                                    class="method"><input type="radio" name="pay" checked><span>PromptPay QR</span><span
+                                        style="margin-left:auto">▦</span></label><label class="method"><input
+                                        type="radio" name="pay"><span>บัตรเครดิต / เดบิต</span><span
+                                        style="margin-left:auto">💳</span></label></div><button class="btn full"
+                                style="margin-top:16px" id="topupBtn">ดำเนินการเติมเงิน</button>
+                            <p class="tiny" style="margin:10px 0 0">ตัวอย่าง Prototype: ไม่เชื่อมต่อ Payment Gateway
+                                และไม่มีการชำระเงินจริง</p>
+                        </div>
+                    </div>
+                    <div class="sectionhead">
+                        <h3>ประวัติรายการ</h3><span class="tiny">รายการล่าสุด</span>
+                    </div>
+                    <div class="card">
+                        <div class="event">
+                            <div class="dot"></div>
+                            <div style="flex:1"><strong>เติมเงินเข้ากระเป๋า</strong>
+                                <p>วันนี้ · Demo transaction</p>
+                            </div><b style="color:#527a35">+฿250.00</b>
+                        </div>
+                        <div class="event">
+                            <div class="dot" style="background:#d7a46a"></div>
+                            <div style="flex:1"><strong>ค่าการสร้างวิดีโอ</strong>
+                                <p>ตัวอย่างรายการ · Capture</p>
+                            </div><b>−฿104.00</b>
+                        </div>
+                    </div>
+                </section>
 
-<section class="screen" id="projects">
- <div class="eyebrow">YOUR WORKSPACE</div><h1 class="heading">โปรเจกต์ของฉัน</h1><p class="sub">กลับมาทำงานต่อได้ทุกเมื่อ ทุกเวอร์ชันของ Creative Plan จะถูกเก็บแยกกัน</p>
- <div class="card">
-  <div class="project"><div class="thumb">🧴</div><div style="flex:1"><strong>เซรั่มบำรุงผิวหน้า</strong><div class="tiny">แก้ไขล่าสุด · วันนี้</div></div><span class="status">Creative approved</span><button class="btn small ghost" data-go="creative">เปิด</button></div>
-  <div class="project"><div class="thumb">🎧</div><div style="flex:1"><strong>หูฟังไร้สาย Bluetooth</strong><div class="tiny">แก้ไขล่าสุด · เมื่อวาน</div></div><span class="status gray">Draft</span><button class="btn small ghost" data-go="product">เปิด</button></div>
-  <div class="project"><div class="thumb">☕</div><div style="flex:1"><strong>แก้วเก็บอุณหภูมิ</strong><div class="tiny">แก้ไขล่าสุด · 2 วันที่แล้ว</div></div><span class="status gray">Completed</span><button class="btn small ghost" data-go="result">เปิด</button></div>
- </div>
-</section>
-</div>
-</main>
-</div>
-<nav class="mobilebar"><button class="active" data-go="product"><span style="background:var(--lime);border-radius:50%;padding:1px 8px;color:#24321b">＋</span>สร้างใหม่</button><button data-go="projects"><span>▤</span>โปรเจกต์</button><button data-go="wallet"><span>◉</span>Wallet</button></nav>
+                <section class="screen" id="projects">
+                    <div class="eyebrow">YOUR WORKSPACE</div>
+                    <h1 class="heading">โปรเจกต์ของฉัน</h1>
+                    <p class="sub">กลับมาทำงานต่อได้ทุกเมื่อ ทุกเวอร์ชันของ Creative Plan จะถูกเก็บแยกกัน</p>
+                    <div class="card">
+                        <div class="project">
+                            <div class="thumb">🧴</div>
+                            <div style="flex:1"><strong>เซรั่มบำรุงผิวหน้า</strong>
+                                <div class="tiny">แก้ไขล่าสุด · วันนี้</div>
+                            </div><span class="status">Creative approved</span><button class="btn small ghost"
+                                data-go="creative">เปิด</button>
+                        </div>
+                        <div class="project">
+                            <div class="thumb">🎧</div>
+                            <div style="flex:1"><strong>หูฟังไร้สาย Bluetooth</strong>
+                                <div class="tiny">แก้ไขล่าสุด · เมื่อวาน</div>
+                            </div><span class="status gray">Draft</span><button class="btn small ghost"
+                                data-go="product">เปิด</button>
+                        </div>
+                        <div class="project">
+                            <div class="thumb">☕</div>
+                            <div style="flex:1"><strong>แก้วเก็บอุณหภูมิ</strong>
+                                <div class="tiny">แก้ไขล่าสุด · 2 วันที่แล้ว</div>
+                            </div><span class="status gray">Completed</span><button class="btn small ghost"
+                                data-go="result">เปิด</button>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+    <nav class="mobilebar"><button class="active" data-go="product"><span
+                style="background:var(--lime);border-radius:50%;padding:1px 8px;color:#24321b">＋</span>สร้างใหม่</button><button
+            data-go="projects"><span>▤</span>โปรเจกต์</button><button data-go="wallet"><span>◉</span>Wallet</button>
+    </nav>
 
-<div class="modalback" id="editModal"><div class="modal"><div class="modalhead"><h3 id="modalTitle">แก้ไข Creative</h3><button class="close" id="closeModal">×</button></div><p class="tiny">แก้ไขเฉพาะส่วนนี้เท่านั้น ส่วนอื่นจะไม่เปลี่ยนแปลงโดยอัตโนมัติ</p><label class="inputlabel" for="editText">รายละเอียดที่ต้องการ</label><textarea class="field textarea" id="editText"></textarea><div class="row between" style="margin-top:16px"><button class="btn ghost" id="cancelEdit">ยกเลิก</button><button class="btn" id="saveEdit">บันทึกเวอร์ชันใหม่</button></div></div></div>
-<div class="toast" id="toast">บันทึกเรียบร้อย</div>
-<script>
-const screens=[...document.querySelectorAll('.screen')];
-const labels={product:'สร้างวิดีโอ',creative:'Creative Preview',progress:'กำลัง Generate',result:'ผลลัพธ์',wallet:'กระเป๋าเงิน',projects:'โปรเจกต์ของฉัน'};
-function go(id){if(!labels[id])return;screens.forEach(s=>s.classList.toggle('active',s.id===id));document.getElementById('breadcrumb').textContent='Workspace / '+labels[id];document.querySelectorAll('[data-go]').forEach(b=>b.classList.toggle('active',b.dataset.go===id));window.scrollTo({top:0,behavior:'smooth'});if(id==='confirm')syncBalance()}
-document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.go)));
-document.getElementById('productContinue').onclick=()=>{const mode=document.querySelector('input[name="characterMode"]:checked')?.value;if(mode==='upload'&&(!document.getElementById('characterFile').files.length||!document.getElementById('faceConsent').checked)){toast('กรุณาเลือกรูปและยืนยันสิทธิ์การใช้งานรูปภาพ');return}go('creative')};
-function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2200)}
-document.querySelectorAll('input[name="characterMode"]').forEach(r=>r.addEventListener('change',()=>{document.getElementById('characterUploadPanel').style.display=r.value==='upload'&&r.checked?'block':'none';if(r.value==='saved'&&r.checked)document.getElementById('savedCharacterPanel').style.display='block';else if(r.value!=='saved')document.getElementById('savedCharacterPanel').style.display='none'}));
-document.getElementById('pasteBtn').onclick=()=>{const i=document.getElementById('productUrl');if(navigator.clipboard?.readText){navigator.clipboard.readText().then(v=>{if(v)i.value=v;else toast('ไม่มีลิงก์ใน Clipboard')}).catch(()=>toast('วางลิงก์ในช่องได้เลย'))}else toast('วางลิงก์ในช่องได้เลย')};
-const editCopy={concept:'“เช้าที่อยากดูแลตัวเองให้ดีขึ้น” เล่าเป็น Morning Routine แบบเป็นธรรมชาติ ให้สินค้าเป็นส่วนหนึ่งของกิจวัตร ไม่เปิดคลิปด้วยการขายตรง',audience:'วัยทำงานอายุ 22–35 ปี สนใจดูแลผิวและชอบคอนเทนต์ไลฟ์สไตล์ที่ดูจริงใจ',character:'หญิงวัยทำงาน ลุคธรรมชาติ เป็นกันเอง เสื้อผ้าโทนครีม',visual:'ห้องนอนแสงเช้า โทนอุ่นครีม-เขียว กล้อง handheld เบา ๆ ภาพ lifestyle กึ่ง cinematic',script:'ช่วงนี้เราเริ่มกลับมาใส่ใจตัวเองตั้งแต่ตอนเช้า...',audio:'เสียงบรรยากาศยามเช้า ดนตรี acoustic เบา ๆ และเสียงเปิดฝาขวด / วางผลิตภัณฑ์'};
-let editingKey='';
-function openEditor(key,title,text){editingKey=key;document.getElementById('modalTitle').textContent=title;document.getElementById('editText').value=text;document.getElementById('editModal').classList.add('show')}
-document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{const k=b.dataset.edit;openEditor(k,'แก้ไข: '+({concept:'Creative Concept',audience:'กลุ่มเป้าหมาย',character:'ตัวละครหลัก',visual:'Visual Direction',script:'Hook & Script',audio:'Audio Direction'}[k]),editCopy[k])});
-document.querySelectorAll('[data-scene]').forEach(b=>b.onclick=()=>{const n=b.dataset.scene;const samples={1:'ตัวละครเปิดม่าน แสงเช้าส่องเข้ามา ก่อนหยิบผลิตภัณฑ์ขึ้นมาดู\\nCamera: Medium close-up, slow push-in\\nVoiceover: “เช้าที่ดี เริ่มจากการดูแลตัวเอง”',2:'Close-up ผลิตภัณฑ์บนโต๊ะ ตัวละครหยดเซรั่มลงบนปลายนิ้ว\\nCamera: Product close-up, gentle pan\\nVoiceover: “เพิ่มช่วงเวลาดี ๆ ให้กับ Routine ของเรา”',3:'ตัวละครยิ้มให้กล้อง วางผลิตภัณฑ์ในเฟรม พร้อมข้อความชวนดูรายละเอียด\\nCamera: Medium shot, static\\nCTA: “ลองดูรายละเอียดเพิ่มเติมได้เลย”'};openEditor('scene'+n,'แก้ไข Scene '+n,samples[n])});
-function closeEditor(){document.getElementById('editModal').classList.remove('show')}
-document.getElementById('closeModal').onclick=document.getElementById('cancelEdit').onclick=closeEditor;
-document.getElementById('saveEdit').onclick=()=>{if(editingKey.startsWith('scene'))toast('บันทึก Scene เวอร์ชันใหม่แล้ว · Scene อื่นไม่เปลี่ยน');else toast('บันทึก '+editingKey+' เวอร์ชันใหม่แล้ว');closeEditor()};
-document.getElementById('approveBtn').onclick=()=>{if(wallet<110){toast('ยอดเงินไม่เพียงพอ กรุณาเติมเงิน');go('wallet');return}wallet-=110;syncBalance();toast('จำลองการ Reserve ฿110.00 แล้ว');go('progress')};
-let wallet=250;
-function money(n){return '฿'+Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}
-function syncBalance(){['sideBalance','topBalance','walletBalance','confirmBalance'].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=money(wallet)});const after=document.getElementById('afterBalance');if(after)after.textContent=money(wallet-110)}
-document.querySelectorAll('[data-amount]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-amount]').forEach(x=>x.classList.remove('selected'));b.classList.add('selected');document.getElementById('topupAmount').value=b.dataset.amount});
-document.getElementById('topupAmount').oninput=()=>document.querySelectorAll('[data-amount]').forEach(x=>x.classList.toggle('selected',Number(x.dataset.amount)===Number(document.getElementById('topupAmount').value)));
-document.getElementById('topupBtn').onclick=()=>{const n=Number(document.getElementById('topupAmount').value);if(!Number.isInteger(n)||n<100){toast('จำนวนเงินขั้นต่ำ ฿100');return}toast('Demo เท่านั้น: ไม่ได้ส่งคำขอชำระเงินจริง')};
+    <div class="modalback" id="editModal">
+        <div class="modal">
+            <div class="modalhead">
+                <h3 id="modalTitle">แก้ไข Creative</h3><button class="close" id="closeModal">×</button>
+            </div>
+            <p class="tiny">แก้ไขเฉพาะส่วนนี้เท่านั้น ส่วนอื่นจะไม่เปลี่ยนแปลงโดยอัตโนมัติ</p><label class="inputlabel"
+                for="editText">รายละเอียดที่ต้องการ</label><textarea class="field textarea" id="editText"></textarea>
+            <div class="row between" style="margin-top:16px"><button class="btn ghost"
+                    id="cancelEdit">ยกเลิก</button><button class="btn" id="saveEdit">บันทึกเวอร์ชันใหม่</button></div>
+        </div>
+    </div>
+    <div class="toast" id="toast">บันทึกเรียบร้อย</div>
+    <script>
+        const screens = [...document.querySelectorAll('.screen')];
+        const labels = { product: 'สร้างวิดีโอ', creative: 'Creative Preview', progress: 'กำลัง Generate', result: 'ผลลัพธ์', wallet: 'กระเป๋าเงิน', projects: 'โปรเจกต์ของฉัน' };
+        function go(id) { if (!labels[id]) return; screens.forEach(s => s.classList.toggle('active', s.id === id)); document.getElementById('breadcrumb').textContent = 'Workspace / ' + labels[id]; document.querySelectorAll('[data-go]').forEach(b => b.classList.toggle('active', b.dataset.go === id)); window.scrollTo({ top: 0, behavior: 'smooth' }); if (id === 'confirm') syncBalance() }
+        document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
+        document.getElementById('productContinue').onclick = () => { const mode = document.querySelector('input[name="characterMode"]:checked')?.value; if (mode === 'upload' && (!document.getElementById('characterFile').files.length || !document.getElementById('faceConsent').checked)) { toast('กรุณาเลือกรูปและยืนยันสิทธิ์การใช้งานรูปภาพ'); return } go('creative') };
+        function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2200) }
+        document.querySelectorAll('input[name="characterMode"]').forEach(r => r.addEventListener('change', () => { document.getElementById('characterUploadPanel').style.display = r.value === 'upload' && r.checked ? 'block' : 'none'; if (r.value === 'saved' && r.checked) document.getElementById('savedCharacterPanel').style.display = 'block'; else if (r.value !== 'saved') document.getElementById('savedCharacterPanel').style.display = 'none' }));
+        document.getElementById('pasteBtn').onclick = () => { const i = document.getElementById('productUrl'); if (navigator.clipboard?.readText) { navigator.clipboard.readText().then(v => { if (v) i.value = v; else toast('ไม่มีลิงก์ใน Clipboard') }).catch(() => toast('วางลิงก์ในช่องได้เลย')) } else toast('วางลิงก์ในช่องได้เลย') };
+        const editCopy = { concept: '“เช้าที่อยากดูแลตัวเองให้ดีขึ้น” เล่าเป็น Morning Routine แบบเป็นธรรมชาติ ให้สินค้าเป็นส่วนหนึ่งของกิจวัตร ไม่เปิดคลิปด้วยการขายตรง', audience: 'วัยทำงานอายุ 22–35 ปี สนใจดูแลผิวและชอบคอนเทนต์ไลฟ์สไตล์ที่ดูจริงใจ', character: 'หญิงวัยทำงาน ลุคธรรมชาติ เป็นกันเอง เสื้อผ้าโทนครีม', visual: 'ห้องนอนแสงเช้า โทนอุ่นครีม-เขียว กล้อง handheld เบา ๆ ภาพ lifestyle กึ่ง cinematic', script: 'ช่วงนี้เราเริ่มกลับมาใส่ใจตัวเองตั้งแต่ตอนเช้า...', audio: 'เสียงบรรยากาศยามเช้า ดนตรี acoustic เบา ๆ และเสียงเปิดฝาขวด / วางผลิตภัณฑ์' };
+        let editingKey = '';
+        function openEditor(key, title, text) { editingKey = key; document.getElementById('modalTitle').textContent = title; document.getElementById('editText').value = text; document.getElementById('editModal').classList.add('show') }
+        document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { const k = b.dataset.edit; openEditor(k, 'แก้ไข: ' + ({ concept: 'Creative Concept', audience: 'กลุ่มเป้าหมาย', character: 'ตัวละครหลัก', visual: 'Visual Direction', script: 'Hook & Script', audio: 'Audio Direction' }[k]), editCopy[k]) });
+        document.querySelectorAll('[data-scene]').forEach(b => b.onclick = () => { const n = b.dataset.scene; const samples = { 1: 'ตัวละครเปิดม่าน แสงเช้าส่องเข้ามา ก่อนหยิบผลิตภัณฑ์ขึ้นมาดู\\nCamera: Medium close-up, slow push-in\\nVoiceover: “เช้าที่ดี เริ่มจากการดูแลตัวเอง”', 2: 'Close-up ผลิตภัณฑ์บนโต๊ะ ตัวละครหยดเซรั่มลงบนปลายนิ้ว\\nCamera: Product close-up, gentle pan\\nVoiceover: “เพิ่มช่วงเวลาดี ๆ ให้กับ Routine ของเรา”', 3: 'ตัวละครยิ้มให้กล้อง วางผลิตภัณฑ์ในเฟรม พร้อมข้อความชวนดูรายละเอียด\\nCamera: Medium shot, static\\nCTA: “ลองดูรายละเอียดเพิ่มเติมได้เลย”' }; openEditor('scene' + n, 'แก้ไข Scene ' + n, samples[n]) });
+        function closeEditor() { document.getElementById('editModal').classList.remove('show') }
+        document.getElementById('closeModal').onclick = document.getElementById('cancelEdit').onclick = closeEditor;
+        document.getElementById('saveEdit').onclick = () => { if (editingKey.startsWith('scene')) toast('บันทึก Scene เวอร์ชันใหม่แล้ว · Scene อื่นไม่เปลี่ยน'); else toast('บันทึก ' + editingKey + ' เวอร์ชันใหม่แล้ว'); closeEditor() };
+        document.getElementById('approveBtn').onclick = () => { if (wallet < 110) { toast('ยอดเงินไม่เพียงพอ กรุณาเติมเงิน'); go('wallet'); return } wallet -= 110; syncBalance(); toast('จำลองการ Reserve ฿110.00 แล้ว'); go('progress') };
+        let wallet = 250;
+        function money(n) { return '฿' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }
+        function syncBalance() { ['sideBalance', 'topBalance', 'walletBalance', 'confirmBalance'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = money(wallet) }); const after = document.getElementById('afterBalance'); if (after) after.textContent = money(wallet - 110) }
+        document.querySelectorAll('[data-amount]').forEach(b => b.onclick = () => { document.querySelectorAll('[data-amount]').forEach(x => x.classList.remove('selected')); b.classList.add('selected'); document.getElementById('topupAmount').value = b.dataset.amount });
+        document.getElementById('topupAmount').oninput = () => document.querySelectorAll('[data-amount]').forEach(x => x.classList.toggle('selected', Number(x.dataset.amount) === Number(document.getElementById('topupAmount').value)));
+        document.getElementById('topupBtn').onclick = () => { const n = Number(document.getElementById('topupAmount').value); if (!Number.isInteger(n) || n < 100) { toast('จำนวนเงินขั้นต่ำ ฿100'); return } toast('Demo เท่านั้น: ไม่ได้ส่งคำขอชำระเงินจริง') };
 
-syncBalance();
-</script>
-</body></html>
+        syncBalance();
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,87 @@
+-- AffiliateVideo app state schema (wallet, creative plans, generation runs).
+-- Applied to the same D1 database as shopee_products.
+-- All money values are integer satang. Timestamps are RFC3339 UTC strings.
+
+CREATE TABLE IF NOT EXISTS wallets (
+  user_id   TEXT NOT NULL PRIMARY KEY,
+  available INTEGER NOT NULL DEFAULT 0 CHECK (available >= 0),
+  reserved  INTEGER NOT NULL DEFAULT 0 CHECK (reserved >= 0),
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS wallet_transactions (
+  id              TEXT NOT NULL PRIMARY KEY,
+  user_id         TEXT NOT NULL,
+  type            TEXT NOT NULL CHECK (type IN ('topup','reserve','capture','release','refund','adjustment')),
+  amount          INTEGER NOT NULL, -- signed: positive credits, negative debits
+  reference_id    TEXT NOT NULL,
+  idempotency_key TEXT,
+  description     TEXT NOT NULL,
+  created_at      TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_idem
+ON wallet_transactions(idempotency_key)
+WHERE idempotency_key IS NOT NULL AND idempotency_key != '';
+
+CREATE INDEX IF NOT EXISTS idx_wallet_tx_user
+ON wallet_transactions(user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS creative_plans (
+  project_id     TEXT NOT NULL,
+  revision       INTEGER NOT NULL,
+  plan_json      TEXT NOT NULL, -- full domain.CreativePlan as JSON
+  status         TEXT NOT NULL CHECK (status IN ('draft','approved')),
+  created_at     TEXT NOT NULL,
+  PRIMARY KEY (project_id, revision)
+);
+
+CREATE TABLE IF NOT EXISTS creative_components (
+  project_id TEXT NOT NULL,
+  kind       TEXT NOT NULL,
+  version    INTEGER NOT NULL,
+  content    TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, kind, version)
+);
+
+CREATE TABLE IF NOT EXISTS generation_runs (
+  id              TEXT NOT NULL PRIMARY KEY,
+  project_id      TEXT NOT NULL,
+  owner_id        TEXT NOT NULL,
+  plan_revision   INTEGER NOT NULL,
+  estimate        INTEGER NOT NULL,
+  reserved        INTEGER NOT NULL,
+  actual          INTEGER NOT NULL DEFAULT 0,
+  status          TEXT NOT NULL,
+  idempotency_key TEXT,
+  request_json    TEXT NOT NULL, -- ConfirmRequest needed for scene retry
+  outstanding     INTEGER NOT NULL DEFAULT 0,
+  reconciled      INTEGER NOT NULL DEFAULT 0,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_idem
+ON generation_runs(idempotency_key)
+WHERE idempotency_key IS NOT NULL AND idempotency_key != '';
+
+CREATE INDEX IF NOT EXISTS idx_runs_owner
+ON generation_runs(owner_id, created_at);
+
+CREATE TABLE IF NOT EXISTS generation_scenes (
+  id              TEXT NOT NULL PRIMARY KEY,
+  run_id          TEXT NOT NULL REFERENCES generation_runs(id),
+  scene_id        TEXT NOT NULL,
+  provider_job_id TEXT,
+  status          TEXT NOT NULL,
+  output_uri      TEXT,
+  duration_sec    INTEGER NOT NULL,
+  actual_cost     INTEGER NOT NULL DEFAULT 0,
+  error_message   TEXT,
+  updated_at      TEXT NOT NULL,
+  UNIQUE (run_id, scene_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_scenes_run
+ON generation_scenes(run_id);

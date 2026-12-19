@@ -19,7 +19,8 @@ Implementation rules:
 - Add tests for critical workflows.
 - Run formatter, analyzer/linter, tests and build after each milestone.
 - Never replace R2V with T2V.
-- Never start video generation before Creative Preview approval and cost confirmation.
+- Never call image-generation APIs in v1.
+- Never start video generation before the single Creative Preview confirmation.
 - Editing one component must not mutate other approved components.
 - Update docs when decisions change.
 
@@ -34,6 +35,7 @@ Adapt to existing repository; do not impose this layout if a suitable structure 
     SPECIFICATION.md
     UI_DESIGN.md
     DEVELOPMENT_GUIDE.md
+  prototype/    # illustrative UX/UI only, not production app
   app/          # Flutter, if monorepo
   backend/      # Go API and orchestration
   infra/        # Firebase/GCP config
@@ -48,24 +50,24 @@ Inspect repo, branches, CI, existing app/backend and tests. Record baseline comm
 **Done when:** architecture and gaps are documented; existing build/test baseline is recorded.
 
 ### M1 — UI shell with mock data
-Build auth/navigation shell, Home/Projects, product URL entry, Wallet/top-up mock UI, Creative Preview with independent editable cards, Generation Confirmation, progress and result mock screens. Phone and tablet layouts.
+Build auth/navigation shell, Product Input, Creative Preview with independent editable cards, Generation Progress, Video Result, Wallet/top-up mock UI, Projects and Character Library mock screens. Phone and tablet layouts.
 
 **Done when:** navigation and component-edit interactions work; Creative Preview is mandatory; no real payment or video provider calls exist yet.
 
 ### M2 — Product extraction and Creative Intelligence
-Add ProductExtractor interface/manual fallback, LLM provider abstraction, versioned creative-plan JSON schema, fact-vs-suggestion separation, component edit/version history, diff/undo and approval.
+Add ProductExtractor: Shopee via short-link resolver + Product Feed D1 lookup (see SPECIFICATION.md §10; direct PDP scraping is blocked by anti-bot). Thaimart is out of scope for v1. Add LLM provider abstraction, versioned creative-plan JSON schema, fact-vs-suggestion separation, component edit/version history, diff/undo and single-CTA confirmation.
 
-**Done when:** partial extraction is safe; creative output validates; editing one component leaves all other component versions unchanged; user approves a specific revision.
+**Done when:** supported URLs extract or fail safely; creative output validates; editing one component leaves all other component versions unchanged; user confirms a specific revision through “ยืนยันและเริ่ม Generate”.
 
-### M3 — Reference assets
-Add ImageGenerator interface, asset storage/metadata, product/character/environment/style references, preview/accept/replace/regenerate and character continuity.
+### M3 — Character assets and face consent
+Add Character upload/storage/metadata, explicit face consent record, provider-sharing/retention notice, Character Library CRUD and reuse. No image generation and no Scene/Style/Props library.
 
-**Done when:** required references are ready before R2V; asset retry is independent; ownership is enforced.
+**Done when:** uploaded face requires consent; only Character assets are stored; ownership and deletion are enforced.
 
 ### M4 — R2V provider integration
-Verify official selected provider API first. Implement VideoGenerator with explicit R2V capability, per-scene state machine, job polling/callback, failed-scene retry and final assembly.
+Verify official selected provider API first. Implement VideoGenerator with explicit R2V capability, per-scene state machine, job polling/callback, failed-scene retry and final assembly. Use extracted product images and uploaded Character photo as reference inputs.
 
-**Done when:** request includes approved references; no T2V fallback; provider IDs/results persist; submissions are idempotent; successful scenes are not regenerated on partial failure.
+**Done when:** request includes available reference inputs; no T2V fallback; no image-generation call; provider IDs/results persist; submissions are idempotent; successful scenes are not regenerated on partial failure.
 
 ### M5 — Wallet and payment
 Implement server-side append-only ledger, top-up intents, payment adapter, PromptPay/card after merchant onboarding, webhook signature verification, idempotency, atomic reserve/capture/release/refund and receipts.
@@ -73,7 +75,7 @@ Implement server-side append-only ledger, top-up intents, payment adapter, Promp
 **Done when:** minimum top-up ฿100; integer satang; client cannot update balance; duplicate webhook cannot double-credit; concurrent jobs cannot overspend; pending payment is not spendable.
 
 ### M6 — Cost engine and production hardening
-Add versioned pricing config with effective dates, FX source/timestamp, per-scene estimate breakdown, actual-cost reconciliation, rate limits, monitoring, stuck-job reconciliation, backups and privacy/deletion workflows.
+Add versioned pricing config with effective dates (THB per output second; no FX conversion in v1), per-scene estimate breakdown, actual-cost reconciliation, rate limits, monitoring, stuck-job reconciliation, backups and data deletion workflows.
 
 **Done when:** estimate appears before generation; actual charge uses verified usage; pricing changes do not require app release; concurrency/idempotency tests pass; operational runbooks exist.
 
@@ -81,8 +83,8 @@ Add versioned pricing config with effective dates, FX source/timestamp, per-scen
 
 - Creative plan schema validation.
 - Component edit isolation and approved revision immutability.
-- Product extraction failure/manual fallback.
-- R2V request includes correct reference assets; no T2V fallback.
+- Product extraction for supported domains and safe failure for unsupported/blocked pages.
+- R2V request includes available reference inputs; no T2V fallback; no image-generation call.
 - Retry failed scene without rerunning successful scenes.
 - Multi-scene estimate and pricing version.
 - Satang conversion/rounding.
@@ -91,6 +93,7 @@ Add versioned pricing config with effective dates, FX source/timestamp, per-scen
 - Reserve/capture/release/refund ledger invariants.
 - Provider timeout reconciliation.
 - Project/asset/wallet authorization.
+- Face consent required before upload/processing; Character-only asset library.
 
 ## 5. Financial invariants
 
@@ -111,12 +114,12 @@ Before coding an adapter, verify and document official:
 - R2V endpoint and accepted reference types/count/size;
 - asynchronous lifecycle, callbacks/polling and errors;
 - billing formula, current price and effective date;
-- data retention/privacy/commercial terms;
+- data retention behavior;
 - rate and concurrency limits.
 
-Higgsfield: obtain written confirmation that this user-facing, usage-billed integration is allowed. Do not assume API resale/redistribution is permitted.
+v1 connects to **Higgsfield only** (see SPECIFICATION.md §7.4 for verified endpoints and constraints). HappyWan and Kling AI are not integrated in v1. CreativeLLM uses an OpenAI-compatible adapter pointed at **Deploy.com** (`https://api.deploy.com/api/v1`, models `deepseek-ai/deepseek-v4.1-flash-1214` / `zai-org/glm-5.3-flash`, see `contracts/provider/deploy.md`). No API keys are provisioned yet: adapters are implemented against documented APIs, tested with mock HTTP servers, and return `ErrNotConfigured` when credentials are absent. Re-verify before production.
 
-Payment provider: verify merchant eligibility, PromptPay/card availability, current fees/VAT, webhook signatures, refund/dispute behavior and Thai stored-value/wallet implications.
+Payment provider: verify merchant eligibility, PromptPay/card availability, current fees/VAT, webhook signatures and refund/dispute behavior.
 
 ## 7. End-of-milestone report
 

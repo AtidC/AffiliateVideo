@@ -1,0 +1,336 @@
+// Cloudflare Worker: app-state API over D1 for the Go backend.
+// The Go backend performs all wallet/plan/run reads and writes through these
+// endpoints; Flutter never touches D1.
+//
+// Auth: X-State-Token header must match env.STATE_TOKEN (required).
+//
+// Endpoints (all JSON):
+//   GET  /state/wallet?userId=...                 -> wallet row (404 if absent)
+//   POST /state/wallet/topup                      {userId, amount, ref, key, description}
+//   POST /state/wallet/reserve                    {userId, amount, ref, key, description}
+//   POST /state/wallet/capture                    {userId, reserved, actual, ref, key, description}
+//   POST /state/wallet/release                    {userId, amount, ref, key, description}
+//   GET  /state/transactions?userId=...           -> ledger entries
+//   GET  /state/plan?projectId=...&revision=0     -> plan (revision 0 = latest)
+//   POST /state/plan                              {plan, components}
+//   POST /state/plan/approve                      {projectId}
+//   GET  /state/components?projectId=...          -> latest component per kind
+//   GET  /state/component-history?projectId=...&kind=...
+//   POST /state/run                               {run, scenes, request}
+//   GET  /state/run?id=...                        -> {run, scenes}
+//   POST /state/run/update                        {run, scenes}
+//   GET  /state/run/by-key?key=...                -> run id or 404
+
+function stateDB(env) {
+  return env.STATE_DB || env.DB;
+}
+
+const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8' };
+
+function json(status, body) {
+  return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+}
+
+function err(status, code, message) {
+  return json(status, { error: { code, message } });
+}
+
+function checkAuth(request, env) {
+  const expected = env.STATE_TOKEN || '';
+  if (!expected) return 'state token not configured';
+  const provided = request.headers.get('X-State-Token') || '';
+  if (provided !== expected) return 'invalid state token';
+  return null;
+}
+
+async function readBody(request) {
+  try {
+    return await request.json();
+  } catch {
+    return null;
+  }
+}
+
+function nowISO() {
+  return new Date().toISOString();
+}
+
+// ---- wallet ----
+
+async function getWallet(env, url) {
+  const userId = url.searchParams.get('userId');
+  if (!userId) return err(400, 'invalid_request', 'userId is required');
+  const row = await stateDB(env).prepare(
+    'SELECT user_id, available, reserved, updated_at FROM wallets WHERE user_id = ?'
+  ).bind(userId).first();
+  if (!row) return err(404, 'not_found', 'wallet not found');
+  return json(200, {
+    userId: row.user_id,
+    available: row.available,
+    reserved: row.reserved,
+    updatedAt: row.updated_at,
+  });
+}
+
+// Applies one ledger mutation atomically: insert the transaction (unique
+// idempotency key) and update the wallet row in the same D1 batch.
+// kind: topup | reserve | capture | release
+// body: {userId, amount(signed for ledger), ref, key, description, wallet: {available, reserved}}
+async function mutateWallet(env, body, kind) {
+  if (!body || !body.userId || !Number.isInteger(body.amount) || !body.ref) {
+    return err(400, 'invalid_request', 'userId, integer amount and ref are required');
+  }
+  const w = body.wallet || {};
+  if (!Number.isInteger(w.available) || !Number.isInteger(w.reserved)) {
+    return err(400, 'invalid_request', 'wallet.available and wallet.reserved integers are required');
+  }
+  if (w.available < 0 || w.reserved < 0) {
+    return err(409, 'insufficient_funds', 'wallet balance would go negative');
+  }
+  const now = nowISO();
+  const stmts = [];
+  stmts.push(stateDB(env).prepare(
+    `INSERT INTO wallets (user_id, available, reserved, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET available = excluded.available, reserved = excluded.reserved, updated_at = excluded.updated_at`
+  ).bind(body.userId, w.available, w.reserved, now));
+  stmts.push(stateDB(env).prepare(
+    `INSERT INTO wallet_transactions (id, user_id, type, amount, reference_id, idempotency_key, description, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).bind(body.ref, body.userId, kind, body.amount, body.ref, body.key || null, body.description || kind, now));
+  try {
+    await env.DB.batch(stmts);
+  } catch (e) {
+    const msg = String(e && e.message || e);
+    if (msg.includes('idx_wallet_tx_idem') || msg.includes('UNIQUE')) {
+      return err(409, 'duplicate_key', 'duplicate idempotency key');
+    }
+    return err(500, 'internal_error', msg);
+  }
+  return json(200, { userId: body.userId, available: w.available, reserved: w.reserved, updatedAt: now });
+}
+
+async function capture(env, body) {
+  if (!body || !Number.isInteger(body.reserved) || !Number.isInteger(body.actual)) {
+    return err(400, 'invalid_request', 'integer reserved and actual are required');
+  }
+  if (body.actual < 0 || body.actual > body.reserved) {
+    return err(422, 'invalid_amount', 'actual must be within [0, reserved]');
+  }
+  return mutateWallet(env, body, 'capture');
+}
+
+async function transactions(env, url) {
+  const userId = url.searchParams.get('userId');
+  if (!userId) return err(400, 'invalid_request', 'userId is required');
+  const limit = Math.min(parseInt(url.searchParams.get('limit') || '200', 10) || 200, 500);
+  const rows = await stateDB(env).prepare(
+    `SELECT id, user_id, type, amount, reference_id, idempotency_key, description, created_at
+     FROM wallet_transactions WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`
+  ).bind(userId, limit).all();
+  const out = (rows.results || []).map((r) => ({
+    id: r.id, userId: r.user_id, type: r.type, amount: r.amount,
+    referenceId: r.reference_id, idempotencyKey: r.idempotency_key || '',
+    description: r.description, createdAt: r.created_at,
+  }));
+  return json(200, { transactions: out });
+}
+
+// ---- creative plans ----
+
+async function getPlan(env, url) {
+  const projectId = url.searchParams.get('projectId');
+  if (!projectId) return err(400, 'invalid_request', 'projectId is required');
+  const rev = parseInt(url.searchParams.get('revision') || '0', 10) || 0;
+  let row;
+  if (rev > 0) {
+    row = await stateDB(env).prepare(
+      'SELECT plan_json FROM creative_plans WHERE project_id = ? AND revision = ?'
+    ).bind(projectId, rev).first();
+  } else {
+    row = await stateDB(env).prepare(
+      'SELECT plan_json FROM creative_plans WHERE project_id = ? ORDER BY revision DESC LIMIT 1'
+    ).bind(projectId).first();
+  }
+  if (!row) return err(404, 'not_found', 'plan not found');
+  return new Response(row.plan_json, { status: 200, headers: JSON_HEADERS });
+}
+
+async function putPlan(env, body) {
+  if (!body || !body.plan || !body.plan.projectId || !body.plan.revision) {
+    return err(400, 'invalid_request', 'plan with projectId and revision is required');
+  }
+  const plan = body.plan;
+  const components = Array.isArray(body.components) ? body.components : [];
+  const now = nowISO();
+  const stmts = [stateDB(env).prepare(
+    `INSERT INTO creative_plans (project_id, revision, plan_json, status, created_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(project_id, revision) DO UPDATE SET plan_json = excluded.plan_json, status = excluded.status`
+  ).bind(plan.projectId, plan.revision, JSON.stringify(plan), plan.status || 'draft', plan.createdAt || now)];
+  for (const c of components) {
+    if (!c.kind || !Number.isInteger(c.version)) {
+      return err(400, 'invalid_request', 'each component needs kind and integer version');
+    }
+    stmts.push(stateDB(env).prepare(
+      `INSERT INTO creative_components (project_id, kind, version, content, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(project_id, kind, version) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at`
+    ).bind(plan.projectId, c.kind, c.version, c.content || '', c.updatedAt || now));
+  }
+  await env.DB.batch(stmts);
+  return json(201, { ok: true });
+}
+
+async function approvePlan(env, body) {
+  if (!body || !body.projectId) return err(400, 'invalid_request', 'projectId is required');
+  const row = await stateDB(env).prepare(
+    'SELECT revision, plan_json FROM creative_plans WHERE project_id = ? ORDER BY revision DESC LIMIT 1'
+  ).bind(body.projectId).first();
+  if (!row) return err(404, 'not_found', 'plan not found');
+  const plan = JSON.parse(row.plan_json);
+  if (plan.status !== 'approved') {
+    plan.status = 'approved';
+    await stateDB(env).prepare(
+      'UPDATE creative_plans SET plan_json = ?, status = ? WHERE project_id = ? AND revision = ?'
+    ).bind(JSON.stringify(plan), 'approved', body.projectId, row.revision).run();
+  }
+  return json(200, plan);
+}
+
+async function components(env, url) {
+  const projectId = url.searchParams.get('projectId');
+  if (!projectId) return err(400, 'invalid_request', 'projectId is required');
+  const rows = await stateDB(env).prepare(
+    `SELECT kind, version, content, updated_at FROM creative_components
+     WHERE project_id = ? AND version = (SELECT MAX(version) FROM creative_components c2 WHERE c2.project_id = creative_components.project_id AND c2.kind = creative_components.kind)`
+  ).bind(projectId).all();
+  const out = (rows.results || []).map((r) => ({
+    id: projectId + ':' + r.kind, projectId, kind: r.kind,
+    version: r.version, content: r.content, updatedAt: r.updated_at,
+  }));
+  return json(200, { components: out });
+}
+
+async function componentHistory(env, url) {
+  const projectId = url.searchParams.get('projectId');
+  const kind = url.searchParams.get('kind');
+  if (!projectId || !kind) return err(400, 'invalid_request', 'projectId and kind are required');
+  const rows = await stateDB(env).prepare(
+    `SELECT kind, version, content, updated_at FROM creative_components
+     WHERE project_id = ? AND kind = ? ORDER BY version ASC`
+  ).bind(projectId, kind).all();
+  if (!rows.results || rows.results.length === 0) return err(404, 'not_found', 'component not found');
+  const out = rows.results.map((r) => ({
+    id: projectId + ':' + r.kind, projectId, kind: r.kind,
+    version: r.version, content: r.content, updatedAt: r.updated_at,
+  }));
+  return json(200, { components: out });
+}
+
+// ---- generation runs ----
+
+async function putRun(env, body) {
+  if (!body || !body.run || !body.run.id) return err(400, 'invalid_request', 'run with id is required');
+  const run = body.run;
+  const scenes = Array.isArray(body.scenes) ? body.scenes : [];
+  const now = nowISO();
+  const stmts = [stateDB(env).prepare(
+    `INSERT INTO generation_runs (id, project_id, owner_id, plan_revision, estimate, reserved, actual, status, idempotency_key, request_json, outstanding, reconciled, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at`
+  ).bind(run.id, run.projectId, run.ownerId, run.planRevision, run.estimate, run.reserved,
+    run.actual || 0, run.status, run.idempotencyKey || null,
+    typeof body.request === 'string' ? body.request : JSON.stringify(body.request || {}),
+    body.outstanding ?? run.reserved, body.reconciled ?? 0, run.createdAt || now, run.updatedAt || now)];
+  for (const sc of scenes) {
+    if (!sc.id || !sc.sceneId) return err(400, 'invalid_request', 'each scene needs id and sceneId');
+    stmts.push(stateDB(env).prepare(
+      `INSERT INTO generation_scenes (id, run_id, scene_id, provider_job_id, status, output_uri, duration_sec, actual_cost, error_message, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET provider_job_id = excluded.provider_job_id, status = excluded.status,
+         output_uri = excluded.output_uri, actual_cost = excluded.actual_cost, error_message = excluded.error_message, updated_at = excluded.updated_at`
+    ).bind(sc.id, sc.runId || run.id, sc.sceneId, sc.providerJobId || null, sc.status,
+      sc.outputUri || null, sc.durationSeconds || 0, sc.actualCost || 0, sc.errorMessage || null, sc.updatedAt || now));
+  }
+  try {
+    await env.DB.batch(stmts);
+  } catch (e) {
+    const msg = String(e && e.message || e);
+    if (msg.includes('idx_runs_idem') || msg.includes('UNIQUE')) {
+      return err(409, 'duplicate_key', 'duplicate idempotency key');
+    }
+    return err(500, 'internal_error', msg);
+  }
+  return json(201, { ok: true });
+}
+
+async function getRun(env, url) {
+  const id = url.searchParams.get('id');
+  if (!id) return err(400, 'invalid_request', 'id is required');
+  const run = await stateDB(env).prepare(
+    `SELECT id, project_id, owner_id, plan_revision, estimate, reserved, actual, status, idempotency_key, request_json, outstanding, reconciled, created_at, updated_at
+     FROM generation_runs WHERE id = ?`
+  ).bind(id).first();
+  if (!run) return err(404, 'not_found', 'run not found');
+  const scenes = await stateDB(env).prepare(
+    `SELECT id, run_id, scene_id, provider_job_id, status, output_uri, duration_sec, actual_cost, error_message, updated_at
+     FROM generation_scenes WHERE run_id = ? ORDER BY scene_id ASC`
+  ).bind(id).all();
+  return json(200, {
+    run: {
+      id: run.id, projectId: run.project_id, ownerId: run.owner_id,
+      planRevision: run.plan_revision, estimate: run.estimate, reserved: run.reserved,
+      actual: run.actual, status: run.status, idempotencyKey: run.idempotency_key || '',
+      createdAt: run.created_at, updatedAt: run.updated_at,
+    },
+    request: JSON.parse(run.request_json || '{}'),
+    outstanding: run.outstanding,
+    reconciled: run.reconciled,
+    scenes: (scenes.results || []).map((s) => ({
+      id: s.id, runId: s.run_id, sceneId: s.scene_id,
+      providerJobId: s.provider_job_id || '', status: s.status,
+      outputUri: s.output_uri || '', durationSeconds: s.duration_sec,
+      actualCost: s.actual_cost, errorMessage: s.error_message || '', updatedAt: s.updated_at,
+    })),
+  });
+}
+
+async function runByKey(env, url) {
+  const key = url.searchParams.get('key');
+  if (!key) return err(400, 'invalid_request', 'key is required');
+  const row = await stateDB(env).prepare(
+    'SELECT id FROM generation_runs WHERE idempotency_key = ?'
+  ).bind(key).first();
+  if (!row) return err(404, 'not_found', 'run not found');
+  return json(200, { id: row.id });
+}
+
+export async function handleState(request, env) {
+  const authErr = checkAuth(request, env);
+  if (authErr) return err(401, 'unauthorized', authErr);
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/^\/state/, '');
+  const method = request.method;
+
+  if (method === 'GET' && path === '/wallet') return getWallet(env, url);
+  if (method === 'GET' && path === '/transactions') return transactions(env, url);
+  if (method === 'GET' && path === '/plan') return getPlan(env, url);
+  if (method === 'GET' && path === '/components') return components(env, url);
+  if (method === 'GET' && path === '/component-history') return componentHistory(env, url);
+  if (method === 'GET' && path === '/run') return getRun(env, url);
+  if (method === 'GET' && path === '/run/by-key') return runByKey(env, url);
+
+  if (method === 'POST') {
+    const body = await readBody(request);
+    if (body === null) return err(400, 'invalid_request', 'invalid JSON body');
+    if (path === '/wallet/topup') return mutateWallet(env, body, 'topup');
+    if (path === '/wallet/reserve') return mutateWallet(env, body, 'reserve');
+    if (path === '/wallet/capture') return capture(env, body);
+    if (path === '/wallet/release') return mutateWallet(env, body, 'release');
+    if (path === '/plan') return putPlan(env, body);
+    if (path === '/plan/approve') return approvePlan(env, body);
+    if (path === '/run') return putRun(env, body);
+    if (path === '/run/update') return putRun(env, body);
+  }
+  return err(404, 'not_found', 'unknown state route');
+}

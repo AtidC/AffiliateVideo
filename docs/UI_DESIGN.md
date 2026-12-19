@@ -1,62 +1,78 @@
 # AffiliateVideo — UI / UX Design Specification
 
-Version 1.0 · Flutter / Material 3 · Phone and tablet first
+Version 1.3 · Flutter / Material 3 · Phone and tablet first
+
+> `prototype/index.html` is an illustrative UX/UI example, not a production app. Its mock data, prices and interactions are not acceptance criteria.
 
 ## 1. UX principles
 
 - Designed for ordinary users who work from a phone/tablet and do not know prompt engineering.
 - One clear primary action per screen; use plain language, not model/API terminology.
 - Always show a full **Creative Preview** before video generation.
-- Creative approval and paid generation confirmation are two separate actions.
+- Creative Preview is an **idea/plan** shown to the user: concept, audience, character, visual direction, hook/script, storyboard, audio direction and rationale. It does not contain generated images in v1.
+- Approval and price confirmation happen together through the single primary CTA **“ยืนยันและเริ่ม Generate”**.
 - Show cost in THB before spending.
 - Preserve approved content; editing one item cannot silently change another.
 - Provide loading, empty, partial, failure, offline and insufficient-balance states.
+- Face consent is the only consent/compliance gate in v1.
+- No analytics, retention measurement or conversion measurement in v1.
 
 ## 2. Navigation
 
-Phone bottom navigation: Home, Projects, Wallet, Profile.
+Phone bottom navigation: Create, Projects, Wallet, Characters.
 
 Creation stepper:
 1. Product
-2. Creative
-3. References
-4. Generate
-5. Result
+2. Creative Preview
+3. Generate
+4. Result
+
+There is no Home/Dashboard, Product Analysis, References or separate Generation Confirmation screen.
 
 ## 3. Screens
 
-### 3.1 Home
+### 3.1 Product Input (default entry screen)
 - Header with app identity, wallet balance shortcut and profile.
-- Primary “Create a video” card.
-- Product URL field with paste action.
-- Optional “Anything AI should know?” brief.
-- Recent projects with thumbnail, product title, update time and status.
+- Product URL field with paste action. Supported domains: `https://shopee.co.th/` and `https://s.shopee.co.th/` (short link). Reject other domains (including `thaimart.com` in v1) with a clear message.
+- **Auto-extract on paste (2026-12-19):** as soon as the field contains a valid supported URL, extraction starts automatically (600 ms debounce) — no button press needed. The keyboard is dismissed when extraction begins.
+- While extracting: inline spinner with the label "กำลังดึงข้อมูลสินค้า...".
+- When extraction succeeds, a product preview card appears inline showing:
+  - product title (from `og:title`);
+  - product description (from `og:description`, truncated);
+  - a 4-column grid of all extracted product images. Tapping an image toggles it as an R2V reference input (no auto-selection; the selection starts empty). Selected images get a highlighted border and a check badge.
+- Tapping an image opens a full-screen gallery: pinch zoom (0.5x–5x), double-tap zoom (2.5x), swipe to change image (horizontal drag pans the image instead while zoomed), and a check button to select/deselect the image as a reference.
+- Optional “อยากบอกอะไรกับ AI เพิ่มเติมไหม?” brief.
+- Video format selector: 9:16 (default), 1:1, 16:9.
+- Optional character-face selector:
+  - **AI designs the face** (default; no upload required);
+  - **Use my face / authorized person's face** (upload + explicit face consent);
+  - **Reuse saved Character**.
+- Uploading a face requires image selection and explicit face consent before proceeding. Show a short explanation of processing, provider sharing, retention and deletion.
+- Primary button: **สร้าง Creative Preview**. It reuses the already-extracted product data; the selected product images are sent to the backend as `productImages` (the LLM sees up to 3 of them).
+- No manual product-entry fallback in v1. If extraction fails, show a clear error state and let the user retry or edit the URL.
 - First-use empty state explains that a product link is enough to begin.
 
-### 3.2 Create project / Product analysis
-Input: product URL, optional brief, target platform/aspect ratio and optional uploaded product photos.
+### 3.2 Creative Preview — mandatory screen
 
-Show extracted product image/title/details only when reliably available. Separate confirmed facts from unknown/unverified fields. Allow user correction. If extraction is blocked, offer manual product details and image upload. Never fabricate price, discount, specifications or product claims.
-
-### 3.3 Creative Preview — mandatory screen
-
-This is the central review screen. It must show the proposed creative before any video-generation request.
+This is the central review screen. It must show the proposed creative idea before any video-generation request. It contains no generated images.
 
 Recommended vertical layout:
-- Header: product thumbnail, project name, “Creative Preview”, draft/revision status.
+- Header: product thumbnail (from extracted product page when available), project name, “Creative Preview”, draft/revision status.
 - Creative concept: angle, target audience, customer problem and rationale.
-- Character: reference image, appearance, wardrobe/personality and Edit action.
+- Character: appearance, wardrobe/personality and Edit action. If the user uploaded a face, show the uploaded photo preview; otherwise show a text/placeholder description.
 - Visual direction: location, lighting, palette, style and camera language.
 - Hook/script: opening line, voiceover, on-screen text and CTA.
-- Storyboard: separate scene cards with scene number, duration, purpose, reference thumbnail, visual action, camera movement, voiceover/caption and Edit action.
+- Storyboard: separate scene cards with scene number, duration, purpose, visual action, camera movement, voiceover/caption and Edit action. Scene cards do not contain generated reference images.
 - Audio: voice, language, music mood and sound effects.
-- Sticky bottom button: “Approve creative plan”.
+- Rationale: why AI chose this angle.
+- Planned reference inputs: extracted product images when available, uploaded Character photo when provided, and text descriptions for scene/style/props. Clearly label that no images are generated in v1.
+- Cost Estimate card as the final content card, after all preview content. It shows itemized scene/video costs, total estimate, current Wallet balance and estimated remaining balance. No image-generation line items.
+- Sticky primary CTA labeled exactly **ยืนยันและเริ่ม Generate**.
 
 Example scene card:
 
 ```text
 SCENE 01 · 0–5 sec · HOOK
-[Reference image preview]
 Visual: Character notices an everyday problem and picks up the product.
 Camera: Medium close-up, gentle push-in.
 Voice: “เคยเจอปัญหาแบบนี้ไหม?”
@@ -72,45 +88,21 @@ Component editing:
 - Show before/after for AI rewrites; support Undo/Restore.
 - Approved revisions are immutable. Reopening creates a new draft.
 
-### 3.4 Reference asset review
-Group assets into Product, Character, Environment and Style/Composition. Each asset shows preview, intended use, version, and Accept / Replace / Regenerate actions. Generate video only after required references are ready and accepted.
-
-### 3.5 Generation Confirmation
-Must distinguish estimate from final charge. Example wireframe (illustrative amounts, not live pricing):
-
-```text
-REVIEW & GENERATE
-Product video
-Reference-to-Video · 1080p
-2 scenes · 10 seconds total
-
-Scene 01 (5 sec)              ฿34.00
-Scene 02 (5 sec)              ฿34.00
-Image / voice / other         ฿ 7.00
-Estimated total               ฿75.00
-
-Wallet balance                ฿200.00
-Estimated balance after       ฿125.00
-
-[Confirm & Generate]
-```
-
-Calculate real estimates from current provider pricing, FX, references, audio and billable items. Display estimate timestamp and explain final usage may vary. If balance is insufficient, show “Top up wallet” and preserve project state. Backend revalidates estimate and balance at confirmation.
-
-### 3.6 Generation progress
+### 3.3 Generation progress
 - Overall status and stage.
 - Individual scene cards: queued / processing / complete / failed.
 - Completed scene outputs remain available if another scene fails.
 - Retry only failed scene; disclose possible extra cost.
 - Restore progress after app restart.
 
-### 3.7 Video result
-- Video player and export/share actions.
+### 3.4 Video result
+- Video player and download/share actions.
 - Scene outputs and assembled result.
 - Receipt with estimate, actual amount, wallet ledger reference and pricing version/time.
 - New version creates a new draft; never overwrite previous output.
+- No product-link/caption package in v1; how the user uses the video afterward is outside the app.
 
-### 3.8 Wallet
+### 3.5 Wallet
 Wallet overview: available balance, reserved amount, Add money action, recent transactions.
 
 Top-up wireframe:
@@ -137,11 +129,15 @@ Quick amounts are not packages. Wallet is money, not credits/coins/tokens. Show 
 
 Transaction history includes top-up, reservation, generation capture, release, refund and adjustment. Show date, description, signed amount, status and detail/receipt.
 
-### 3.9 Projects
+### 3.6 Projects
 Search/filter by status; show product thumbnail/title, draft/waiting approval/generating/completed/failed status, and resume action.
 
-### 3.10 Character library
-Saved character references, description, visual version/continuity details. Reuse only after user selects the character.
+### 3.7 Character Library
+- Stores only Character assets uploaded by the user.
+- Each card shows the uploaded photo preview, name, version, last-used/project count and actions to preview, rename, reuse or delete.
+- Upload area for a new face photo with local preview, image requirements, explicit face consent checkbox and a short explanation of processing, provider sharing, retention and deletion.
+- No Scene, Style, Props or Product asset library in v1.
+- No generated character views in v1; store the uploaded source photo(s) only.
 
 ## 4. Responsive layout
 
@@ -151,9 +147,9 @@ Tablet: two-column Creative Preview where useful (preview left, editable section
 
 ## 5. Required UI states
 
-- Product extraction failed → manual input/upload.
+- Unsupported product domain → clear message listing supported domains.
+- Product extraction failed → clear error state with retry/edit URL; no manual product-entry fallback in v1.
 - Invalid LLM output → safe retry; preserve user input.
-- Reference generation failed → retry only failed asset.
 - Insufficient wallet → top-up and return to same project/confirmation.
 - Payment pending → do not show as available funds.
 - Duplicate webhook → one ledger entry only.
@@ -168,38 +164,26 @@ Thai-first, English-ready. Format currency as THB. Do not rely on color alone fo
 
 ## 7. Suggested Flutter widgets
 
-AppScaffold, PrimaryActionBar, ProductUrlInput, ProductFactCard, CreativeConceptCard, EditableComponentCard, CharacterReferenceCard, StoryboardSceneCard, ReferenceAssetGrid, CostBreakdownCard, WalletBalanceCard, TopUpAmountSelector, PaymentMethodSelector, TransactionListTile, SceneGenerationStatusCard, EmptyState, ErrorState and LoadingState.
+AppScaffold, PrimaryActionBar, ProductUrlInput, ProductFactCard, CreativeConceptCard, EditableComponentCard, CharacterReferenceCard, StoryboardSceneCard, PlannedReferenceInputList, CostBreakdownCard, WalletBalanceCard, TopUpAmountSelector, PaymentMethodSelector, TransactionListTile, SceneGenerationStatusCard, EmptyState, ErrorState and LoadingState.
 
 Keep widgets presentation-focused. Use Riverpod for state and typed domain models. Never place wallet calculations or provider API calls inside UI widgets.
 
+## 8. Simplified creation flow — mandatory
 
-## Asset Library — updated requirements
-
-The navigation item is **คลัง Assets** (not only Character Library). It contains reusable assets grouped and filterable by Character, Scene/Environment, Style and Props. Each card shows a preview, name, type, version, last-used/project count, and actions to preview, edit, duplicate, archive/delete, or reuse in the current project. Product references remain linked to the correct product/project unless the user explicitly reuses a verified matching product asset.
-
-### Personal Character from a face photo
-Include an optional upload area on the Asset Library screen. Show a local preview, image requirements, a permission/consent checkbox, and a short explanation of processing, provider sharing, retention and deletion. The user can create a personal character from their own face or a person whose image they are authorized to use. Never upload/process until both consent and price confirmation are complete. The resulting character should be saved as a reusable Character asset with multiple reference views when supported, not represented as a single universal sprite/sheet.
-
-### Price confirmation for every paid action
-Before any paid Asset action (create, regenerate, upscale, transform) show a confirmation modal/screen with: action name, asset type, quantity/output count, provider/model or quality where relevant, itemized price, Wallet balance, estimated remaining balance, and cancel/confirm actions. The UI must clearly label mock prices in the prototype. Reusing an already-created asset should be free unless a billable transformation is required. Video confirmation continues to show scene-by-scene cost, other costs, total estimate and Wallet balance.
-
-
-## 8. Simplified creation flow — revised
 The app opens directly on **Product Input**, not a Home/Dashboard. Product Input contains the product URL, optional brief, video format and an optional character-face selector:
 - **AI designs the face** (default; no upload required);
-- **Use my face / authorized person's face** (upload + explicit consent);
+- **Use my face / authorized person's face** (upload + explicit face consent);
 - **Reuse saved Character**.
 
 The Product Input primary button is **สร้าง Creative Preview**. It goes directly to Creative Preview; do not show a separate Product Analysis screen.
 
 Creative Preview is a single consolidated screen containing:
-1. Creative concept, audience, character, visual style, hook/script and audio direction.
+1. Creative concept, audience, character, visual style, hook/script, audio direction and rationale.
 2. Storyboard scenes with per-scene edit actions.
-3. Reference Asset previews for Product, Character, Scene/Environment, Style and Props.
-4. Optional save-to-library control for reusable Character, Scene and Style assets.
-5. The **Cost Estimate card as the final content card**, after all preview content. It shows itemized scene/video and asset costs, total estimate, current Wallet balance and estimated remaining balance.
-6. A sticky primary CTA labeled exactly **ยืนยันและเริ่ม Generate**.
+3. Planned reference inputs: extracted product images when available, uploaded Character photo when provided, and text descriptions for scene/style/props. No generated images.
+4. The **Cost Estimate card as the final content card**, after all preview content. It shows itemized scene/video costs, total estimate, current Wallet balance and estimated remaining balance.
+5. A sticky primary CTA labeled exactly **ยืนยันและเริ่ม Generate**.
 
-Do not create a separate References screen, separate cost confirmation screen, or an extra “approve creative plan” step. User approval and price approval happen together through the single primary CTA. Wallet and Projects remain secondary navigation items. Generation Progress and Result remain separate status/output screens.
+Do not create a separate References screen, separate cost confirmation screen, or an extra “approve creative plan” step. User approval and price approval happen together through the single primary CTA. Wallet, Projects and Character Library remain secondary navigation items. Generation Progress and Result remain separate status/output screens.
 
-**Billing safety:** the preview can show proposed/reference preview cards, but no paid image/reference generation, transformation or video API may be called until the user confirms the displayed estimate. The backend then atomically reserves the estimate before provider submission. This keeps the one-screen review experience without hidden charges.
+**Billing safety:** no image-generation API is called in v1. R2V video generation starts only after the user confirms the displayed estimate. The backend then atomically reserves the estimate before provider submission. This keeps the one-screen review experience without hidden charges.

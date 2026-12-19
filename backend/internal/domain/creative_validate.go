@@ -1,0 +1,71 @@
+package domain
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+var sceneIDPattern = regexp.MustCompile(`^scene-[0-9]{2}$`)
+
+// Validate checks the creative plan against the v1.4 contract rules.
+func (p CreativePlan) Validate() error {
+	if p.SchemaVersion != CreativePlanSchemaVersion {
+		return fmt.Errorf("schemaVersion must be %q", CreativePlanSchemaVersion)
+	}
+	if strings.TrimSpace(p.ProjectID) == "" {
+		return errors.New("projectId is required")
+	}
+	if p.Revision < 1 {
+		return errors.New("revision must be >= 1")
+	}
+	required := map[string]string{
+		"audience":        p.Audience,
+		"concept":         p.Concept,
+		"character":       p.Character,
+		"visualDirection": p.Visual,
+		"hook":            p.Hook,
+		"script":          p.Script,
+		"audio":           p.Audio,
+		"cta":             p.CTA,
+		"rationale":       p.Rationale,
+	}
+	for name, value := range required {
+		if strings.TrimSpace(value) == "" {
+			return fmt.Errorf("%s is required", name)
+		}
+	}
+	if p.Status != "draft" && p.Status != "approved" {
+		return fmt.Errorf("status must be draft or approved, got %q", p.Status)
+	}
+	if len(p.Scenes) == 0 {
+		return errors.New("at least one scene is required")
+	}
+	seen := map[string]bool{}
+	for i, s := range p.Scenes {
+		if !sceneIDPattern.MatchString(s.SceneID) {
+			return fmt.Errorf("scenes[%d].sceneId must match scene-NN", i)
+		}
+		if seen[s.SceneID] {
+			return fmt.Errorf("duplicate sceneId %q", s.SceneID)
+		}
+		seen[s.SceneID] = true
+		if s.DurationSeconds < 2 || s.DurationSeconds > 30 {
+			return fmt.Errorf("%s durationSeconds must be 2-30", s.SceneID)
+		}
+		for name, value := range map[string]string{
+			"purpose":      s.Purpose,
+			"visualAction": s.VisualAction,
+			"camera":       s.Camera,
+			"voiceover":    s.Voiceover,
+			"onScreenText": s.OnScreenText,
+			"r2vPrompt":    s.R2VPrompt,
+		} {
+			if strings.TrimSpace(value) == "" {
+				return fmt.Errorf("%s.%s is required", s.SceneID, name)
+			}
+		}
+	}
+	return nil
+}
