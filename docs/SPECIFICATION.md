@@ -322,6 +322,9 @@ can fetch the product page directly, anonymously, with no login:
 The D1 feed remains available as a fallback and as a source of price data
 that the SSR HTML does not contain. The server-side Worker lookup
 (`worker/`) and the Go `ShopeeExtractor` stay in place for that purpose.
+The feed is only a partial product snapshot: it contains only the item IDs
+present in the imported CSV files, not every Shopee item ID. A missing D1 row
+does not mean that the product does not exist.
 
 The D1 table is populated from Shopee `Product Feed All Global Category` CSV
 snapshots. The import process keeps only fields required for Creative Preview:
@@ -344,9 +347,10 @@ batch process; it is not performed by Flutter and is not a request-time
 operation.
 
 Product facts must retain their source (`shopee_product_feed`) and feed snapshot
-metadata where available. The product feed is a snapshot, not a guarantee of
-current live inventory, price or availability. If a lookup returns no row,
-the backend shows a clear extraction failure and does not invent product facts.
+metadata where available. The product feed is a partial snapshot, not a
+guarantee of current live inventory, price or availability, and it does not
+cover every Shopee item ID. If a lookup returns no row, the backend shows a
+clear extraction failure and does not invent product facts.
 
 The short-link resolver and D1 query remain server-side. The Go backend may
 call the Worker lookup endpoint, or use another server-side D1 access method.
@@ -357,8 +361,9 @@ perform the Shopee short-link redirect or query D1 directly.
 
 1. Client-side anonymous PDP extraction (2026-12-19 POC) — now the primary
    path for title + images; see the update above.
-2. Shopee OpenPlatform / Affiliate API with approved access — the correct
-   long-term source for price/stock; apply for access early.
+2. Shopee OpenPlatform / Affiliate API — not available for this project
+   because it does not have Shopee API permission. Do not use it as a
+   production dependency or assume that access will be granted.
 3. Headless browser with a real browser fingerprint — heavier and fragile;
    use only as a last resort.
 4. No scraping fallback in v1. If all paths fail, show a clear no-result
@@ -516,11 +521,12 @@ Keep architecture extensible without implementing these prematurely.
   image hashes, and sends the user-selected images to the backend as
   `productImages`. The D1 Product Feed remains a fallback and the source of
   price data (price is not present in the SSR HTML). Feed snapshots may be
-  stale, incomplete or omit a product; keep a clear no-result error and do
-  not fabricate data. Server-side direct PDP scraping is still blocked by
-  anti-bot (error 90309999) and Go TLS fingerprinting; apply for Shopee
-  OpenPlatform / Affiliate API access as the long-term source for
-  price/stock.
+  stale, incomplete or omit a product because the D1 CSV contains only a
+  subset of Shopee item IDs; keep a clear no-result error and do not
+  fabricate data. This project does not have permission to use Shopee
+  OpenPlatform / Affiliate API, so API access is not a supported fallback.
+  Server-side direct PDP scraping is still blocked by anti-bot
+  (error 90309999) and Go TLS fingerprinting.
 - **Thaimart product extraction (out of scope for v1):** Spike on 2026-12-17
   showed `app.thaimart.com/p/{code}` is an app-launcher page (no product data),
   and `thaimart.com/p/{code}` redirects (307) to a Next.js storefront page

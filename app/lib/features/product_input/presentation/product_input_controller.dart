@@ -9,16 +9,60 @@ import '../../../core/utils/validators.dart';
 import '../../creative_preview/data/creative_repository.dart';
 import '../../creative_preview/presentation/creative_preview_controller.dart';
 import '../data/shopee_client_extractor.dart';
+import '../data/shopee_extension_bridge.dart';
+import '../data/shopee_extension_bridge_factory.dart';
 import '../domain/product_input_state.dart';
+
+/// Shared bridge provider (web: real chrome.runtime bridge; other platforms:
+/// stub that reports the extension as installed).
+final shopeeExtensionBridgeProvider = Provider<ShopeeExtensionBridge>(
+  (ref) => createShopeeExtensionBridge(),
+);
 
 class ProductInputController extends Notifier<ProductInputState> {
   Timer? _debounce;
+  StreamSubscription<ShopeeExtensionSnapshot>? _extensionSubscription;
   int _extractSeq = 0;
+  late final TextEditingController _urlController = TextEditingController();
+  late final ShopeeExtensionBridge _extensionBridge;
 
   @override
   ProductInputState build() {
-    ref.onDispose(() => _debounce?.cancel());
+    _extensionBridge = ref.read(shopeeExtensionBridgeProvider);
+    ref.onDispose(() {
+      _debounce?.cancel();
+      _extensionSubscription?.cancel();
+      _extensionBridge.disconnect();
+      _urlController.dispose();
+    });
+    _extensionSubscription = _extensionBridge.connect().listen(
+      _applyExtensionSnapshot,
+      onError: (Object error) {
+        state = state.copyWith(
+          error:
+              'ไม่สามารถเชื่อมต่อ Chrome Extension: ${error.toString()}',
+        );
+      },
+    );
     return const ProductInputState();
+  }
+
+  TextEditingController get urlController => _urlController;
+
+  void _applyExtensionSnapshot(ShopeeExtensionSnapshot snapshot) {
+    ++_extractSeq;
+    _debounce?.cancel();
+    _urlController.text = snapshot.url;
+    _urlController.selection = TextSelection.collapsed(
+      offset: snapshot.url.length,
+    );
+    state = state.copyWith(
+      url: snapshot.url,
+      product: snapshot.toProduct(),
+      isExtracting: false,
+      clearError: true,
+      clearSelection: true,
+    );
   }
 
   void setUrl(String value) {

@@ -4,6 +4,11 @@ This process converts Shopee product-feed CSV files into SQL for a D1 database.
 It keeps only fields used by AI Creative Preview and does not import all 47 CSV
 columns.
 
+> **Coverage limitation:** the D1 table contains only the item IDs present in
+> the imported CSV files. It is not a complete index of Shopee products and
+> does not contain every Shopee item ID. A lookup miss may be a product that
+> is absent from the feed snapshot, not a product that does not exist.
+
 ## Fields imported
 
 - IDs: `shopid`, `itemid`
@@ -17,7 +22,8 @@ columns.
 
 The table uses `(shopid, itemid)` as its primary key and stores the selected
 fields in compact `payload_json`. An index on `itemid` supports lookup when
-the short link resolver provides only an item ID.
+the short link resolver provides only an item ID. This index only searches the
+partial feed snapshot stored in D1.
 
 The default import keeps the first 500 description characters and first 5
 product images. A payload flag (`description_truncated` or
@@ -69,8 +75,10 @@ make d1-import D1_DATABASE=affiliate-video
 Wrangler. The generated SQL file is ignored by Git because it is large.
 
 `--replace` deletes all existing rows in `shopee_products` before inserting
-the new snapshot. It is intentionally a full-snapshot replacement, not an
-incremental update. `make d1-import` always uses `--replace`.
+the new CSV snapshot. It is intentionally a full-snapshot replacement, not an
+incremental update. `make d1-import` always uses `--replace`. The replacement
+is complete only for the CSV files supplied to that import; it still does not
+cover every Shopee item ID.
 
 The generated SQL does not contain `BEGIN TRANSACTION` or `COMMIT`.
 Cloudflare D1 bulk import manages the import transaction itself.
@@ -110,6 +118,10 @@ Header: X-Lookup-Token: <LOOKUP_TOKEN>
 
 Response: `{ "source": "shopee_product_feed", "shopid": ..., "itemid": ..., "payload": {...} }`
 or `404` when the product is not in the feed snapshot.
+
+The Worker lookup is not a Shopee API call. It only searches the partial CSV
+snapshot stored in D1. This project does not have permission to use Shopee
+OpenPlatform / Affiliate API.
 
 Go backend environment:
 

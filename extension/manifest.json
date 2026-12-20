@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "AffiliateVideo Shopee Extractor",
+  "version": "1.0.0",
+  "description": "ส่งข้อมูลสินค้าจากแท็บ Shopee ไปยัง AffiliateVideo Web App",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApU6n1i7CpJC24Auz+Qv+ALgAdbXA8n3pgyA9KUhuIH8DuNWyjXy+OK/CflFK0H39tsDYsemAyhHxvQYoC3vl+opqo86O4nO19rXH+vOfxeGki3qLrp5hPC1P7GX2GLzdi+3iqouPlzi+2+qBtheeWSvtLLXu/vmBChtJ8iD6Qwj2GzcMLGmozeGxRBsI7jS/t5ov97W7G3N7Gn2HxGf9dJ5sq7yl4SEp1sPuXBwyunOBcUiYbV4QCG7Wu/pwrtgg5jzWIWZYQ8WVQjSA4siLnqI2i7ndCpFWxR4mpGRpsUAq0j2nAvPwXjWB+PcmHD6yHJBcQVj1p/GJXK9pgkmDPwIDAQAB",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://shopee.co.th/*",
+    "https://s.shopee.co.th/*"
+  ],
+  "externally_connectable": {
+    "matches": [
+      "http://localhost/*",
+      "http://127.0.0.1/*",
+      "https://*/*"
+    ]
+  },
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://shopee.co.th/*"
+      ],
+      "js": ["src/content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

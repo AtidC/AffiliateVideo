@@ -55,7 +55,7 @@ Build auth/navigation shell, Product Input, Creative Preview with independent ed
 **Done when:** navigation and component-edit interactions work; Creative Preview is mandatory; no real payment or video provider calls exist yet.
 
 ### M2 — Product extraction and Creative Intelligence
-Add ProductExtractor: Shopee via short-link resolver + Product Feed D1 lookup (see SPECIFICATION.md §10; direct PDP scraping is blocked by anti-bot). Thaimart is out of scope for v1. Add LLM provider abstraction, versioned creative-plan JSON schema, fact-vs-suggestion separation, component edit/version history, diff/undo and single-CTA confirmation.
+Add ProductExtractor: Shopee via short-link resolver + Product Feed D1 lookup (see SPECIFICATION.md §10; direct PDP scraping is blocked by anti-bot). The D1 feed is a partial CSV snapshot, not a complete Shopee item-ID index. This project does not have permission to use Shopee OpenPlatform / Affiliate API. Thaimart is out of scope for v1. Add LLM provider abstraction, versioned creative-plan JSON schema, fact-vs-suggestion separation, component edit/version history, diff/undo and single-CTA confirmation.
 
 **Done when:** supported URLs extract or fail safely; creative output validates; editing one component leaves all other component versions unchanged; user confirms a specific revision through “ยืนยันและเริ่ม Generate”.
 

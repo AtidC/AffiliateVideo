@@ -60,7 +60,10 @@ Version 1.0 · Based on SPECIFICATION.md v1.3 · Working project name: Affiliate
   - ✅ PDP endpoint `/api/v4/pdp/get_pc` ให้ข้อมูลครบ: title, price, rating, images, variants
   - ❌ Go HTTP client โดน block (TLS fingerprint, HTTP 403)
   - ❌ Anti-bot error 90309999 ตอบถาวรหลังเรียกหลายครั้ง แม้รอหลายนาที
-  - **ข้อสรุป:** scraping ตรงไม่ reliable — ใช้ Product Feed → D1 เป็นหลัก, สมัคร Shopee OpenPlatform/Affiliate API เป็น fallback
+  - **ข้อสรุป:** scraping ตรงไม่ reliable — ใช้ Product Feed → D1 เป็นหลัก
+    โดย D1 มีเฉพาะ itemid ที่อยู่ใน CSV snapshot เท่านั้น
+  - **ข้อจำกัดสิทธิ:** โครงการไม่มีสิทธิใช้ Shopee OpenPlatform/Affiliate API
+    จึงไม่ใช้ API นี้เป็น fallback หรือ dependency
   - โค้ด spike: `backend/internal/adapter/product/shopee.go`, `backend/cmd/poc`
 - **Shopee client-side extraction spike — เสร็จแล้ว (2026-12-19): ดึงตรงจาก client ได้ ไม่ต้อง login**
   - ทดสอบบนเครื่องจริง (RMX5106, Android 17) ผ่าน Flutter app โดยตรง
@@ -69,7 +72,7 @@ Version 1.0 · Based on SPECIFICATION.md v1.3 · Working project name: Affiliate
   - ✅ Parse จาก HTML: `og:title`, `og:image`, `og:description` + image hashes จาก `srcSet` (ตัด resize variants ให้เหลือ base hash)
   - ✅ รูปโหลดจาก CDN ตรงได้ (`down-th.img.susercontent.com/file/<hash>@resize_w238_nl.webp`)
   - ⚠️ ข้อจำกัด: ราคาไม่มาใน SSR (Shopee โหลดราคาผ่าน API ฝั่ง client ภายหลัง); ห้ามใส่ header ปลอมอย่าง `X-API-SOURCE` (ทำให้โดน anti-bot)
-  - **ข้อสรุป:** ทดแทน D1 lookup ได้สำหรับ title + images (reference inputs ตาม spec §5) — D1 feed ยังใช้เป็น fallback/เสริมข้อมูลราคา
+  - **ข้อสรุป:** ทดแทน D1 lookup ได้สำหรับ title + images (reference inputs ตาม spec §5) — D1 feed ยังใช้เป็น fallback/เสริมข้อมูลราคา แต่มีเฉพาะ itemid จาก CSV ที่ import เท่านั้น
   - โค้ด: `app/lib/features/product_input/data/shopee_client_extractor.dart` + tests `app/test/unit/shopee_client_extractor_test.dart`
   - สิ่งที่ลองแล้วไม่ทำงาน: WebView ในแอป (ไม่แชร์ session กับ Chrome, โดนหน้า login), Chrome DevTools Protocol ผ่าน adb (ได้ผลแต่ต้อง debug mode), ดัก traffic ผ่าน proxy (Shopee ใช้ cert pinning)
 - **Thaimart extraction spike — เสร็จแล้ว (2026-12-17): ตัดออกจาก v1**
@@ -77,7 +80,7 @@ Version 1.0 · Based on SPECIFICATION.md v1.3 · Working project name: Affiliate
   - `thaimart.com/p/{code}` ตอบ 307 ไปหน้า `/products/{slug}` (Next.js) ซึ่งมีข้อมูลสินค้าฝังใน RSC flight payload (`self.__next_f.push`): title, description, images, variants, price, stock, shop
   - ดึงได้ทางเทคนิค แต่ผูกกับ internal payload ของ Next.js (fragile) และไม่จำเป็นต่อ vertical slice แรก
   - **ข้อสรุป:** เอา Thaimart ออกจาก scope v1 — กลับมาทำภายหลังพร้อม adapter แยกถ้าต้องการ
-- **Shopee Product Feed import spike:** หาและดาวน์โหลด `Product Feed All Global Category` CSV, ทดลอง import เข้า D1 ตาม spec §10
+- **Shopee Product Feed import spike:** หาและดาวน์โหลด `Product Feed All Global Category` CSV, ทดลอง import เข้า D1 ตาม spec §10; ยืนยันว่า D1 ครอบคลุมเฉพาะ itemid ที่อยู่ใน CSV snapshot ไม่ใช่ทุก itemid ของ Shopee
 - **Pricing decision — เสร็จแล้ว (2026-12-17): ไม่แปลง FX**
   - v1 ไม่ดึง/ไม่ใช้ exchange rate — ตั้งราคา THB ต่อวินาทีตรง ๆ ใน versioned pricing config (รวม buffer/markup แล้ว)
   - ยังต้องยืนยันราคา Higgsfield ปัจจุบันจาก estimate endpoint เมื่อมี key
@@ -334,7 +337,7 @@ P5 Wallet ──> P6 Cost engine ──────────────┘
 
 | ความเสี่ยง | ผลกระทบ | แนวทาง |
 |---|---|---|
-| Shopee block scraping (ยืนยันแล้ว) | ต้องใช้ Product Feed → D1 | **อัปเดต (2026-12-19):** client-side anonymous GET หน้า PDP ทำงานได้จริงบนเครื่อง (mobile UA + header มาตรฐาน) — ใช้เป็นหลักสำหรับ title + images; D1 feed เป็น fallback/เสริมราคา; สมัคร Shopee OpenPlatform/Affiliate API เมื่อต้องการราคา/stock แบบ real-time |
+| Shopee block scraping (ยืนยันแล้ว) | ต้องใช้ Product Feed → D1 | **อัปเดต (2026-12-19):** client-side anonymous GET หน้า PDP ทำงานได้จริงบนเครื่อง (mobile UA + header มาตรฐาน) — ใช้เป็นหลักสำหรับ title + images; D1 feed เป็น fallback/เสริมราคา แต่ D1 มีเฉพาะ itemid จาก CSV snapshot ไม่ใช่ทุก itemid; โครงการไม่มีสิทธิใช้ Shopee OpenPlatform/Affiliate API จึงไม่ใช้ API เป็น fallback |
 | Shopee เปลี่ยน HTML/anti-bot ในอนาคต | extraction พัง | extractor แยกเป็น adapter เดียว + tests; มี D1 feed เป็น fallback; จับ error แล้วแสดง failure state ชัดเจน |
 | Thaimart extraction (ตัดออกจาก v1) | ลด scope เหลือ Shopee อย่างเดียว | P0 spike ยืนยันว่าดึงได้แต่ fragile; เอา Thaimart ออกจาก v1 ก่อน |
 | Provider R2V ไม่รองรับ duration/reference ที่ต้องการ | ต้องเปลี่ยน provider | v1 ใช้ Higgsfield เดียว; ออกแบบ adapter ให้สลับได้ |

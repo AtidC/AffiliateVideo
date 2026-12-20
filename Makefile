@@ -1,4 +1,4 @@
-.PHONY: test test-backend test-app lint lint-backend lint-app dev-backend d1-sql d1-import csv-peek csv-count csv-cols csv-search
+.PHONY: test test-backend test-app lint lint-backend lint-app dev-backend dev-web web-build web-serve d1-sql d1-import csv-peek csv-count csv-cols csv-search
 
 # Shopee product feed CSV to inspect
 CSV_FILE ?= data/shopee/1006_200101_Product Feed All Global Category_20261218T060217_1.csv
@@ -53,6 +53,33 @@ lint-app:
 
 dev-backend:
 	cd backend && go run ./cmd/api
+
+# Run Flutter Web and open its URL in the existing Brave Browser session.
+# Loads the Shopee Extractor extension automatically via --load-extension.
+# Note: --load-extension only applies when Brave launches a NEW browser
+# process. If Brave is already running, it opens a tab in the existing
+# session and the extension must be loaded once via chrome://extensions.
+# Override with: make dev-web BRAVE_APP="Brave Browser" EXTENSION_DIR=/path
+WEB_PORT ?= 8080
+BRAVE_APP ?= Brave Browser
+EXTENSION_DIR ?= $(CURDIR)/extension
+dev-web:
+	cd app; flutter run -d web-server --web-port=$(WEB_PORT) & \
+	pid=$$!; \
+	trap 'kill "$$pid" 2>/dev/null || true' EXIT INT TERM; \
+	curl --retry 30 --retry-delay 1 --retry-connrefused --silent --fail \
+		http://localhost:$(WEB_PORT) >/dev/null || true; \
+	open -a "$(BRAVE_APP)" "http://localhost:$(WEB_PORT)" \
+		--args --load-extension="$(EXTENSION_DIR)"; \
+	wait "$$pid"
+
+# Build the Web app for serving from build/web.
+web-build:
+	cd app && flutter build web --release
+
+# Serve the release build. Open http://localhost:8080 in Brave.
+web-serve: web-build
+	cd app && python3 -m http.server $(WEB_PORT) --directory build/web
 
 d1-sql:
 	python3 scripts/import_shopee_csv_to_d1.py $(D1_CSV_FILES) --replace --output $(D1_IMPORT_SQL)

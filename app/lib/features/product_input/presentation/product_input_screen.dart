@@ -19,10 +19,8 @@ class ProductInputScreen extends ConsumerWidget {
       PageRouteBuilder(
         opaque: false,
         barrierColor: Colors.black,
-        pageBuilder: (_, _, _) => _ImageGalleryPage(
-          images: images,
-          initialIndex: initialIndex,
-        ),
+        pageBuilder: (_, _, _) =>
+            _ImageGalleryPage(images: images, initialIndex: initialIndex),
         transitionsBuilder: (_, animation, _, child) =>
             FadeTransition(opacity: animation, child: child),
       ),
@@ -63,6 +61,7 @@ class ProductInputScreen extends ConsumerWidget {
                     const SizedBox(height: 8),
                     TextField(
                       key: const Key('productUrlField'),
+                      controller: controller.urlController,
                       onChanged: (value) {
                         controller.setUrl(value);
                         // A pasted URL is complete text; start extraction and
@@ -99,14 +98,18 @@ class ProductInputScreen extends ConsumerWidget {
                         decoration: BoxDecoration(
                           color: AppColors.surface,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppColors.textMuted.withValues(alpha: 0.2)),
+                          border: Border.all(
+                            color: AppColors.textMuted.withValues(alpha: 0.2),
+                          ),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               state.product!.title,
-                              style: const TextStyle(fontWeight: FontWeight.w600),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                             if (state.product!.description != null &&
                                 state.product!.description!.isNotEmpty) ...[
@@ -123,7 +126,8 @@ class ProductInputScreen extends ConsumerWidget {
                             ],
                             const SizedBox(height: 10),
                             Text(
-                              'รูปสินค้า ${state.product!.images.length} รูป — แตะเพื่อเลือกรูปที่ใช้ทำวิดีโอ',
+                              'รูปสินค้า ${state.product!.images.length} รูป'
+                              ' — แตะเพื่อเลือกรูปที่ใช้ทำวิดีโอ',
                               style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
@@ -133,15 +137,16 @@ class ProductInputScreen extends ConsumerWidget {
                             GridView.builder(
                               shrinkWrap: true,
                               physics: const NeverScrollableScrollPhysics(),
-                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 4,
-                                mainAxisSpacing: 6,
-                                crossAxisSpacing: 6,
-                              ),
+                              gridDelegate:
+                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: 4,
+                                    mainAxisSpacing: 6,
+                                    crossAxisSpacing: 6,
+                                  ),
                               itemCount: state.product!.images.length,
                               itemBuilder: (context, index) {
-                                final selected =
-                                    state.selectedImageIndexes.contains(index);
+                                final selected = state.selectedImageIndexes
+                                    .contains(index);
                                 return GestureDetector(
                                   onTap: () => _openImageGallery(
                                     context,
@@ -158,14 +163,17 @@ class ProductInputScreen extends ConsumerWidget {
                                           width: double.infinity,
                                           height: double.infinity,
                                           errorBuilder: (_, _, _) => Container(
-                                            color: AppColors.textMuted.withValues(alpha: 0.1),
+                                            color: AppColors.textMuted
+                                                .withValues(alpha: 0.1),
                                           ),
                                         ),
                                       ),
                                       if (selected)
                                         Container(
                                           decoration: BoxDecoration(
-                                            borderRadius: BorderRadius.circular(6),
+                                            borderRadius: BorderRadius.circular(
+                                              6,
+                                            ),
                                             border: Border.all(
                                               color: AppColors.primary,
                                               width: 2.5,
@@ -183,7 +191,9 @@ class ProductInputScreen extends ConsumerWidget {
                                           color: selected
                                               ? AppColors.primary
                                               : Colors.white,
-                                          shadows: const [Shadow(blurRadius: 4)],
+                                          shadows: const [
+                                            Shadow(blurRadius: 4),
+                                          ],
                                         ),
                                       ),
                                     ],
@@ -437,8 +447,12 @@ class _ZoomableImageState extends State<_ZoomableImage> {
     } else if (position != null) {
       const scale = 2.5;
       _transform.value = Matrix4.identity()
-        ..translateByDouble(-position.dx * (scale - 1),
-            -position.dy * (scale - 1), 0, 1)
+        ..translateByDouble(
+          -position.dx * (scale - 1),
+          -position.dy * (scale - 1),
+          0,
+          1,
+        )
         ..scaleByDouble(scale, scale, 1, 1);
     }
   }
@@ -471,11 +485,8 @@ class _ZoomableImageState extends State<_ZoomableImage> {
           child: Image.network(
             widget.imageUrl,
             fit: BoxFit.contain,
-            errorBuilder: (_, _, _) => const Icon(
-              Icons.broken_image,
-              color: Colors.white24,
-              size: 64,
-            ),
+            errorBuilder: (_, _, _) =>
+                const Icon(Icons.broken_image, color: Colors.white24, size: 64),
           ),
         ),
       ),
