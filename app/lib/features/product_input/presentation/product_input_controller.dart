@@ -8,6 +8,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/utils/validators.dart';
 import '../../creative_preview/data/creative_repository.dart';
 import '../../creative_preview/presentation/creative_preview_controller.dart';
+import '../data/image_size_filter.dart';
 import '../data/shopee_client_extractor.dart';
 import '../data/shopee_extension_bridge.dart';
 import '../data/shopee_extension_bridge_factory.dart';
@@ -50,18 +51,25 @@ class ProductInputController extends Notifier<ProductInputState> {
   TextEditingController get urlController => _urlController;
 
   void _applyExtensionSnapshot(ShopeeExtensionSnapshot snapshot) {
-    ++_extractSeq;
+    final seq = ++_extractSeq;
     _debounce?.cancel();
     _urlController.text = snapshot.url;
     _urlController.selection = TextSelection.collapsed(
       offset: snapshot.url.length,
     );
+    final product = snapshot.toProduct();
     state = state.copyWith(
       url: snapshot.url,
-      product: snapshot.toProduct(),
-      isExtracting: false,
+      product: product,
+      isExtracting: true,
       clearError: true,
       clearSelection: true,
+    );
+    unawaited(
+      filterProductImages(product).then((filtered) {
+        if (seq != _extractSeq) return;
+        state = state.copyWith(product: filtered, isExtracting: false);
+      }),
     );
   }
 
@@ -93,7 +101,7 @@ class ProductInputController extends Notifier<ProductInputState> {
     state = state.copyWith(isExtracting: true, clearError: true);
     try {
       final extractor = ref.read(shopeeClientExtractorProvider);
-      final product = await extractor.extract(url);
+      final product = await filterProductImages(await extractor.extract(url));
       if (seq != _extractSeq) return;
       state = state.copyWith(product: product, isExtracting: false);
     } on ShopeeExtractException catch (e) {

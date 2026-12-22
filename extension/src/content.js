@@ -7,64 +7,92 @@ function findProductIds(url) {
   return m ? { shopId: m[1], itemId: m[2] } : null;
 }
 
+const IMAGE_EXT_RE = /\.(webp|jpe?g|png|gif)$/i;
+
+// filename e.g. th-<hash>@resize_w1080_nl.webp. Strip the extension first,
+// then split('@')[0] leaves the base hash.
 function cleanHash(rawUrl) {
-  const match = rawUrl.match(/\/file\/([^@/?#]+)/);
-  if (match) {
-    return decodeURIComponent(match[1]).replace(/@.*$/, '');
+  const filename = rawUrl.split(/[?#]/)[0].split('/').pop();
+  const hash = safeDecode(filename).replace(IMAGE_EXT_RE, '').split('@')[0];
+  return hash || null;
+}
+
+// Malformed %-sequences in srcset URLs must not abort extraction.
+function safeDecode(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
   }
-  const path = rawUrl.split(/[?#]/)[0].split('/').pop();
-  return path ? decodeURIComponent(path) : null;
 }
 
 function isVideo(element, url) {
   return (
-    element.tagName === 'VIDEO' ||
-    element.type?.toLowerCase().startsWith('video/') ||
+    element?.tagName === 'VIDEO' ||
+    element?.type?.toLowerCase().startsWith('video/') ||
     /\.(mp4|m3u8|webm)(?:[?#]|$)/i.test(url)
   );
 }
 
+// Shopee TH product images are served under /file/:
+//   https://down-th.img.susercontent.com/file/<hash>.webp
+//   https://down-th.img.susercontent.com/file/<hash>@resize_w640_nl.webp
+//   https://down-th.img.susercontent.com/file/<hash>          (no extension)
+// Hashes start with a region prefix (th-, cn-, ...) followed by digits.
+// The extension sends only the hash; the App builds the display URL.
+// Lookup by URL pattern (*/file/<hash>*), not CSS class names, because
+// Shopee's generated class names change between deploys.
+const PRODUCT_IMAGE_RE = /\/file\/(?:th|cn|my|sg|id|ph|vn|br)-[a-z0-9@_.-]+/i;
+
+// Files to drop (e.g. video poster images, not product photos).
+const EXCLUDED_HASHES = new Set(['th-11134258-7r98z-lza9f5c8o71l63']);
+
 function extractMedia() {
   const mediaByHash = new Map();
-  const containers = document.querySelectorAll('.C21rQm, .Q4TGvu');
 
-  function addElement(element) {
-    const values = [];
-    values.push(
-      element.src,
-      element.dataset?.src,
-      element.srcset,
-      element.content,
-    );
+  function addUrl(rawUrl, element) {
+    if (!rawUrl) return;
+    const url = rawUrl.trim();
+    if (!url || isVideo(element, url)) return;
+    if (!PRODUCT_IMAGE_RE.test(url)) return;
+    const hash = cleanHash(url);
+    if (!hash || !/^(th|cn|my|sg|id|ph|vn|br)-/i.test(hash)) return;
+    if (EXCLUDED_HASHES.has(hash)) return;
+    if (mediaByHash.has(hash)) return;
+    mediaByHash.set(hash, { hash });
+  }
 
-    values.filter(Boolean).forEach((value) => {
-      value.split(',').forEach((entry) => {
-        const parts = entry.trim().split(/\s+/);
-        const url = parts[0];
-        if (isVideo(element, url)) return;
-        const hash = cleanHash(url);
-        if (!hash) return;
-        mediaByHash.set(hash, {
-          hash,
-          url: `https://down-th.img.susercontent.com/file/${hash}`,
-        });
-      });
+  function addSrcset(value, element) {
+    if (!value) return;
+    value.split(',').forEach((entry) => {
+      const url = entry.trim().split(/\s+/)[0];
+      addUrl(url, element);
     });
   }
 
-  containers.forEach((container) => {
-    if (container.matches?.('img, source, video')) {
-      addElement(container);
-    }
-    container
-      .querySelectorAll('img, source')
-      .forEach((element) => addElement(element));
+  // Scan every <img>/<source> in the document. No class-name dependency:
+  // Shopee's generated class names change between deploys.
+  document.querySelectorAll('img, source').forEach((element) => {
+    addUrl(element.currentSrc, element);
+    addUrl(element.src, element);
+    addSrcset(element.getAttribute('srcset'), element);
+    addUrl(element.getAttribute('data-src'), element);
+    addSrcset(element.getAttribute('data-srcset'), element);
+    addUrl(element.getAttribute('data-lazy-src'), element);
+    addUrl(element.getAttribute('data-original'), element);
   });
 
+  // og:image is a reliable fallback for the main product image.
   const ogImage = document.querySelector('meta[property="og:image"]');
-  if (ogImage?.content) {
-    addElement({ content: ogImage.content });
-  }
+  if (ogImage?.content) addUrl(ogImage.content, null);
+
+  // Some galleries render thumbnails as CSS background-image.
+  document.querySelectorAll('[style*="susercontent"]').forEach((element) => {
+    const style = element.getAttribute('style') || '';
+    for (const match of style.matchAll(/url\((['"]?)([^)'"]+)\1\)/g)) {
+      addUrl(match[2], element);
+    }
+  });
 
   return [...mediaByHash.values()];
 }

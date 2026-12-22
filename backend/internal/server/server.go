@@ -24,7 +24,7 @@ type Server struct {
 
 func New() *Server {
 	return NewWithServices(
-	creative.NewService(llm.NewOpenAICompatClient("", "", "")),
+		creative.NewService(llm.NewOpenAICompatClient("", "", "")),
 		wallet.NewLedger(),
 		video.StubGenerator{},
 		pricing.Config{Version: "dev", THBPerSecond: 700},
@@ -46,7 +46,7 @@ func NewWithServices(c *creative.Service, ledger wallet.Store, gen video.Generat
 	return s
 }
 
-func (s *Server) Handler() http.Handler { return s.mux }
+func (s *Server) Handler() http.Handler { return corsMiddleware(s.mux) }
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

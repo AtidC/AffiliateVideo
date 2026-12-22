@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/validators.dart';
+import '../data/shopee_image.dart';
 import 'product_input_controller.dart';
 
 class ProductInputScreen extends ConsumerWidget {
@@ -35,267 +36,267 @@ class ProductInputScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('สร้างวิดีโอใหม่')),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
-          children: [
-            const Text(
-              'เริ่มจากสินค้าที่คุณอยากแนะนำ',
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'วางลิงก์สินค้า กำหนดตัวละคร (ถ้าต้องการ) แล้ว AI จะออกแบบ Creative Preview ให้ตรวจสอบก่อน Generate',
-              style: TextStyle(color: AppColors.textMuted),
-            ),
-            const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'ลิงก์สินค้า (Shopee TH)',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      key: const Key('productUrlField'),
-                      controller: controller.urlController,
-                      onChanged: (value) {
-                        controller.setUrl(value);
-                        // A pasted URL is complete text; start extraction and
-                        // dismiss the keyboard right away.
-                        final trimmed = value.trim();
-                        if (validateProductUrl(trimmed) == null) {
-                          controller.dismissKeyboard();
-                        }
-                      },
-                      keyboardType: TextInputType.url,
-                      decoration: const InputDecoration(
-                        hintText: 'https://shopee.co.th/...',
+        // SelectionArea lets users select and copy any text on this screen
+        // (long-press on mobile, drag or right-click on web/desktop).
+        child: SelectionArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+            children: [
+              //TODO : ถ้าตรวจพบว่า ไม่มี extension. ให้ แจ้งเตือนให้ ติดตั้ง extension. ตรงนี้
+              const SizedBox(height: 16),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'วางลิงก์สินค้า (Shopee TH)',
+                        style: TextStyle(fontWeight: FontWeight.w600),
                       ),
-                    ),
-                    if (state.isExtracting) ...[
-                      const SizedBox(height: 12),
-                      const Row(
-                        children: [
-                          SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                      const SizedBox(height: 8),
+                      TextField(
+                        key: const Key('productUrlField'),
+                        controller: controller.urlController,
+                        onChanged: (value) {
+                          controller.setUrl(value);
+                          // A pasted URL is complete text; start extraction and
+                          // dismiss the keyboard right away.
+                          final trimmed = value.trim();
+                          if (validateProductUrl(trimmed) == null) {
+                            controller.dismissKeyboard();
+                          }
+                        },
+                        keyboardType: TextInputType.url,
+                        decoration: const InputDecoration(
+                          hintText: 'https://shopee.co.th/...',
+                        ),
+                      ),
+                      if (state.isExtracting) ...[
+                        const SizedBox(height: 12),
+                        const Row(
+                          children: [
+                            SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            SizedBox(width: 8),
+                            Text('กำลังดึงข้อมูลสินค้า...'),
+                          ],
+                        ),
+                      ],
+                      if (state.product != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          key: const Key('productPreviewCard'),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AppColors.surface,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: AppColors.textMuted.withValues(alpha: 0.2),
+                            ),
                           ),
-                          SizedBox(width: 8),
-                          Text('กำลังดึงข้อมูลสินค้า...'),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                state.product!.title,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              if (state.product!.description != null &&
+                                  state.product!.description!.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  state.product!.description!,
+                                  maxLines: 6,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 10),
+                              Text(
+                                'รูปสินค้า ${state.product!.images.length} รูป'
+                                ' — แตะเพื่อเลือกรูปที่ใช้ทำวิดีโอ',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              GridView.builder(
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                gridDelegate:
+                                    const SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: 4,
+                                      mainAxisSpacing: 6,
+                                      crossAxisSpacing: 6,
+                                    ),
+                                itemCount: state.product!.images.length,
+                                itemBuilder: (context, index) {
+                                  final selected = state.selectedImageIndexes
+                                      .contains(index);
+                                  return GestureDetector(
+                                    onTap: () => _openImageGallery(
+                                      context,
+                                      state.product!.images,
+                                      initialIndex: index,
+                                    ),
+                                    child: Stack(
+                                      children: [
+                                        ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
+                                          child: Image.network(
+                                            shopeeImageUrl(
+                                              state.product!.images[index],
+                                            ),
+                                            fit: BoxFit.cover,
+                                            width: double.infinity,
+                                            height: double.infinity,
+                                            errorBuilder: (_, _, _) =>
+                                                Container(
+                                                  color: AppColors.textMuted
+                                                      .withValues(alpha: 0.1),
+                                                ),
+                                          ),
+                                        ),
+                                        if (selected)
+                                          Container(
+                                            decoration: BoxDecoration(
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                              border: Border.all(
+                                                color: AppColors.primary,
+                                                width: 2.5,
+                                              ),
+                                            ),
+                                          ),
+                                        Positioned(
+                                          top: 4,
+                                          right: 4,
+                                          child: Icon(
+                                            selected
+                                                ? Icons.check_circle
+                                                : Icons.radio_button_unchecked,
+                                            size: 18,
+                                            color: selected
+                                                ? AppColors.primary
+                                                : Colors.white,
+                                            shadows: const [
+                                              Shadow(blurRadius: 4),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      const Text(
+                        'อยากบอกอะไรกับ AI เพิ่มเติมไหม? (ไม่บังคับ)',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        onChanged: controller.setBrief,
+                        maxLines: 3,
+                        decoration: const InputDecoration(
+                          hintText: 'เช่น อยากได้คลิปแนวรีวิวจริงใจ ไม่ขายตรง',
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'รูปแบบวิดีโอ',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final f in const ['9:16', '1:1', '16:9'])
+                            ChoiceChip(
+                              label: Text(f),
+                              selected: state.format == f,
+                              onSelected: (_) => controller.setFormat(f),
+                            ),
                         ],
                       ),
                     ],
-                    if (state.product != null) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        key: const Key('productPreviewCard'),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: AppColors.surface,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: AppColors.textMuted.withValues(alpha: 0.2),
-                          ),
-                        ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'กำหนดใบหน้าตัวละคร (Character)',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 8),
+                      RadioGroup<String>(
+                        groupValue: state.characterMode,
+                        onChanged: (v) => controller.setCharacterMode(v!),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              state.product!.title,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
+                            const RadioListTile<String>(
+                              contentPadding: EdgeInsets.zero,
+                              value: 'ai',
+                              title: Text('ให้ AI ออกแบบตัวละครให้'),
                             ),
-                            if (state.product!.description != null &&
-                                state.product!.description!.isNotEmpty) ...[
-                              const SizedBox(height: 6),
-                              Text(
-                                state.product!.description!,
-                                maxLines: 6,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.textMuted,
+                            const RadioListTile<String>(
+                              contentPadding: EdgeInsets.zero,
+                              value: 'upload',
+                              title: Text('ใช้รูปใบหน้าของฉัน'),
+                            ),
+                            if (state.characterMode == 'upload')
+                              CheckboxListTile(
+                                contentPadding: EdgeInsets.zero,
+                                value: state.faceConsent,
+                                onChanged: (v) =>
+                                    controller.setFaceConsent(v ?? false),
+                                title: const Text(
+                                  'ฉันมีสิทธิ์ใช้รูปภาพนี้ และยินยอมให้นำไปประมวลผลเพื่อสร้างตัวละคร',
                                 ),
                               ),
-                            ],
-                            const SizedBox(height: 10),
-                            Text(
-                              'รูปสินค้า ${state.product!.images.length} รูป'
-                              ' — แตะเพื่อเลือกรูปที่ใช้ทำวิดีโอ',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            GridView.builder(
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              gridDelegate:
-                                  const SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: 4,
-                                    mainAxisSpacing: 6,
-                                    crossAxisSpacing: 6,
-                                  ),
-                              itemCount: state.product!.images.length,
-                              itemBuilder: (context, index) {
-                                final selected = state.selectedImageIndexes
-                                    .contains(index);
-                                return GestureDetector(
-                                  onTap: () => _openImageGallery(
-                                    context,
-                                    state.product!.images,
-                                    initialIndex: index,
-                                  ),
-                                  child: Stack(
-                                    children: [
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(6),
-                                        child: Image.network(
-                                          '${state.product!.images[index]}@resize_w238_nl.webp',
-                                          fit: BoxFit.cover,
-                                          width: double.infinity,
-                                          height: double.infinity,
-                                          errorBuilder: (_, _, _) => Container(
-                                            color: AppColors.textMuted
-                                                .withValues(alpha: 0.1),
-                                          ),
-                                        ),
-                                      ),
-                                      if (selected)
-                                        Container(
-                                          decoration: BoxDecoration(
-                                            borderRadius: BorderRadius.circular(
-                                              6,
-                                            ),
-                                            border: Border.all(
-                                              color: AppColors.primary,
-                                              width: 2.5,
-                                            ),
-                                          ),
-                                        ),
-                                      Positioned(
-                                        top: 4,
-                                        right: 4,
-                                        child: Icon(
-                                          selected
-                                              ? Icons.check_circle
-                                              : Icons.radio_button_unchecked,
-                                          size: 18,
-                                          color: selected
-                                              ? AppColors.primary
-                                              : Colors.white,
-                                          shadows: const [
-                                            Shadow(blurRadius: 4),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              },
+                            const RadioListTile<String>(
+                              contentPadding: EdgeInsets.zero,
+                              value: 'saved',
+                              title: Text('เลือก Character ที่บันทึกไว้'),
                             ),
                           ],
                         ),
                       ),
                     ],
-                    const SizedBox(height: 16),
-                    const Text(
-                      'อยากบอกอะไรกับ AI เพิ่มเติมไหม? (ไม่บังคับ)',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      onChanged: controller.setBrief,
-                      maxLines: 3,
-                      decoration: const InputDecoration(
-                        hintText: 'เช่น อยากได้คลิปแนวรีวิวจริงใจ ไม่ขายตรง',
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'รูปแบบวิดีโอ',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (final f in const ['9:16', '1:1', '16:9'])
-                          ChoiceChip(
-                            label: Text(f),
-                            selected: state.format == f,
-                            onSelected: (_) => controller.setFormat(f),
-                          ),
-                      ],
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'กำหนดใบหน้าตัวละคร (Character)',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 8),
-                    RadioGroup<String>(
-                      groupValue: state.characterMode,
-                      onChanged: (v) => controller.setCharacterMode(v!),
-                      child: Column(
-                        children: [
-                          const RadioListTile<String>(
-                            contentPadding: EdgeInsets.zero,
-                            value: 'ai',
-                            title: Text('ให้ AI ออกแบบตัวละครให้'),
-                          ),
-                          const RadioListTile<String>(
-                            contentPadding: EdgeInsets.zero,
-                            value: 'upload',
-                            title: Text('ใช้รูปใบหน้าของฉัน'),
-                          ),
-                          if (state.characterMode == 'upload')
-                            CheckboxListTile(
-                              contentPadding: EdgeInsets.zero,
-                              value: state.faceConsent,
-                              onChanged: (v) =>
-                                  controller.setFaceConsent(v ?? false),
-                              title: const Text(
-                                'ฉันมีสิทธิ์ใช้รูปภาพนี้ และยินยอมให้นำไปประมวลผลเพื่อสร้างตัวละคร',
-                              ),
-                            ),
-                          const RadioListTile<String>(
-                            contentPadding: EdgeInsets.zero,
-                            value: 'saved',
-                            title: Text('เลือก Character ที่บันทึกไว้'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+              if (state.error != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  state.error!,
+                  style: const TextStyle(color: AppColors.danger),
                 ),
-              ),
-            ),
-            if (state.error != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                state.error!,
-                style: const TextStyle(color: AppColors.danger),
-              ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       bottomNavigationBar: SafeArea(
@@ -386,7 +387,7 @@ class _ImageGalleryPageState extends ConsumerState<_ImageGalleryPage> {
         itemCount: widget.images.length,
         onPageChanged: (i) => setState(() => _index = i),
         itemBuilder: (context, i) => _ZoomableImage(
-          imageUrl: '${widget.images[i]}@resize_w1080_nl.webp',
+          imageUrl: shopeeImageUrl(widget.images[i]),
           onSwipeLeft: () {
             if (_index < widget.images.length - 1) {
               _pageCtrl.nextPage(

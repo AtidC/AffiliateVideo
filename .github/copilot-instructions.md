@@ -20,6 +20,7 @@
 
 ## ข้อเท็จจริงของโปรเจกต์ (ห้ามขัด)
 
+- **ลำดับความสำคัญปัจจุบัน: ทำ Web (`web/`) ให้เสร็จก่อน** — ห้ามแตะ Flutter (`app/`) จนกว่าผู้ใช้จะสั่งให้กลับไปทำ Flutter หรืองานนั้นจำเป็นต่อความถูกต้องของ flow เดียวกันที่ Web ใช้อยู่ (เช่น extension/contract ที่แชร์กัน) ถ้าจำเป็นต้องแตะ ให้แจ้งเหตุผลก่อนแก้
 - Project รองรับ **ทั้ง Web และ Android** — Web ใช้ Chrome Extension เป็นสถาปัตยกรรมหลักฝั่ง extraction ห้ามเสนอถอน extension ออก
 - โครงการ**ไม่มีสิทธิใช้ Shopee OpenPlatform/Affiliate API** — ห้ามใช้เป็น fallback หรือ dependency
 - D1 feed มีเฉพาะ itemid จาก CSV snapshot ที่ import ไม่ใช่ทุก itemid ของ Shopee

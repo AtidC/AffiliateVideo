@@ -1,0 +1,75 @@
+/// Base URL of the Go backend. Override with VITE_API_BASE_URL=...
+export const apiBaseUrl =
+  import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080';
+
+/// Demo user id sent as X-User-ID until Firebase Auth is wired.
+export const demoUserId = import.meta.env.VITE_DEMO_USER_ID ?? 'demo-user';
+
+export class ApiException extends Error {
+  code?: string;
+  statusCode?: number;
+
+  constructor(message: string, options?: { code?: string; statusCode?: number }) {
+    super(message);
+    this.name = 'ApiException';
+    this.code = options?.code;
+    this.statusCode = options?.statusCode;
+  }
+}
+
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl}${path}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-User-ID': demoUserId,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiException(
+      'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจสอบว่า backend ทำงานอยู่',
+    );
+  }
+
+  let data: unknown = null;
+  const text = await response.text();
+  if (text.length > 0) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+
+  if (!response.ok) {
+    let code: string | undefined;
+    let message: string | undefined;
+    if (data && typeof data === 'object' && 'error' in data) {
+      const error = (data as { error?: unknown }).error;
+      if (error && typeof error === 'object') {
+        const e = error as { code?: unknown; message?: unknown };
+        if (typeof e.code === 'string') code = e.code;
+        if (typeof e.message === 'string') message = e.message;
+      }
+    }
+    throw new ApiException(message ?? 'เกิดข้อผิดพลาด กรุณาลองอีกครั้ง', {
+      code,
+      statusCode: response.status,
+    });
+  }
+
+  return (data ?? {}) as T;
+}
+
+export const api = {
+  get: <T>(path: string) => request<T>('GET', path),
+  post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
+  patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, body),
+};
