@@ -46,6 +46,7 @@ export async function confirmAndGenerate(input: {
   aspectRatio: string;
   resolution: string;
   generateAudio: boolean;
+  durationSeconds: number;
   references: { type: string; url: string }[];
 }): Promise<GenerationRunView> {
   const data = await api.post<Record<string, unknown>>(
@@ -56,6 +57,7 @@ export async function confirmAndGenerate(input: {
       aspectRatio: input.aspectRatio,
       resolution: input.resolution,
       generateAudio: input.generateAudio,
+      durationSeconds: input.durationSeconds,
       references: input.references,
     },
   );

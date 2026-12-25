@@ -40,7 +40,7 @@ The app's job ends at delivering the video. How the user uses the video afterwar
 
 The primary creation flow has only two user-facing creation screens:
 
-1. **Product Input** is the first screen after entering the creation workspace. User pastes a product URL from `shopee.co.th` or `s.shopee.co.th`, may add a brief, and chooses a video format.
+1. **Product Input** is the first screen after entering the creation workspace. User pastes a product URL from `shopee.co.th` or `s.shopee.co.th`, may add a brief, and creates a fixed 9:16 vertical video.
 2. On Product Input, user optionally chooses the character face source:
    - AI-designed face/character (default; no user input required);
    - upload the user's own face or a person whose image they are authorized to use, with explicit face consent;
@@ -212,7 +212,7 @@ HappyWan is Alibaba Cloud's all-in-one reference video generation model, availab
 - Auth: `Authorization: Key ${HF_API_KEY_ID}:${HF_API_KEY_SECRET}` (server-side only).
 - Billing: pay-as-you-go balance; `failed` and `nsfw` requests are not charged; canceled queued requests are refunded. Output files are retained 7 days by default.
 - Estimate: `POST https://api.higgsfield.ai/estimate/{model}` returns `{"usd": "..."}` for the authenticated account.
-- Default model for v1: `alibaba/wan-3.0/reference-to-video` (widest duration/aspect-ratio support, native audio). Confirm exact model access in the console once credentials exist.
+- Default model for v1: `alibaba/happy-wan/reference-to-video` (2–45 s, 480p/720p/1080p, 9:16, native audio). The App exposes 480p and 720p only.
 
 Do not hardcode any provider price from this section. Use the provider's live estimate or a versioned pricing configuration.
 
@@ -260,10 +260,29 @@ Show an itemized estimate and estimate timestamp. Final charge uses verified act
 ## 10. Proposed architecture
 
 ### Client
-Flutter, Material 3, Riverpod, Dio, secure token storage, responsive phone/tablet layouts.
+React + TypeScript + Vite is the primary v1 Web client. The Chrome Extension
+provides the Shopee extraction bridge. Responsive browser layouts support
+desktop and mobile browsers. Flutter + Material 3 remains a later Android
+port and is not part of the current Web-first milestone.
 
 ### Backend
-Go API on Cloud Run or Cloud Functions; Firebase Auth; Firestore; Cloud Storage; Cloud Tasks or scheduled serverless functions only when needed. Avoid an always-on VPS/worker for MVP.
+Go API (orchestration: LLM, video provider, business logic) deployed outside
+Cloudflare (Cloud Run, VPS or local dev); Cloudflare Workers + D1 as the data
+layer (Shopee feed lookup, wallet, plans, generation runs) via the Worker
+state API (`STATE_API_URL` + `STATE_TOKEN`). Firebase Auth; Cloud Storage;
+Cloud Tasks or scheduled serverless functions only when needed. Avoid an
+always-on VPS/worker for MVP.
+
+### Provider secrets (2026-12-23)
+
+Provider API keys (`LLM_API_KEY`, `HF_API_KEY_ID`, `HF_API_KEY_SECRET`) are
+stored as **Wrangler secrets on Cloudflare** (no GCP Secret Manager cost) and
+served to the Go API by the Worker endpoint `GET /provider-config`
+(authenticated with the same `X-State-Token` as the state API; values are
+never logged). The Go API fetches them once at startup
+(`statestore.FetchProviderConfig`); plain env vars still take precedence so
+local dev works without the Worker. Configure with
+`npx wrangler secret put LLM_API_KEY` (etc.) in `worker/`.
 
 ### Shopee product data source (POC-verified)
 
@@ -305,14 +324,19 @@ can fetch the product page directly, anonymously, with no login:
 - Limitation: price is not present in the SSR HTML (Shopee loads it via a
   client-side API call afterwards).
 
-**Current architecture (2026-12-19):**
+**Current Web-first architecture:**
 
 1. User pastes a Shopee URL, including a `s.shopee.co.th` short link.
-2. The Flutter client (`ShopeeClientExtractor`) resolves the short link,
-   builds the canonical PDP URL, fetches it anonymously and parses
-   `og:title` / `og:image` / `og:description` plus image hashes.
-3. The user reviews the extracted product (title, description, image grid)
-   and selects which images to use as R2V reference inputs (SPEC §5).
+2. The Web client (`shopeeClientExtractor.ts`) and Chrome Extension bridge
+   resolve the short link, build the canonical PDP URL, fetch it anonymously
+   and parse `og:title` / `og:image` / `og:description` plus image hashes.
+3. The user reviews the extracted product (title, image grid) and selects
+   which images to use as R2V reference inputs (SPEC §5). The user may also
+   add extra images: a public image URL from another site, or a local file
+   uploaded straight to Higgsfield storage via a presigned URL
+   (`POST /v1/uploads/image` → client PUTs the file → the returned
+   `publicUrl` is used like any other image URL). The server never stores
+   uploaded images.
 4. The selected images are sent to the backend as `productImages` on
    `POST /v1/projects/{id}/creative-preview`; the LLM sees up to 3 of them
    (`maxProductImages`) to ground the creative plan in the real product.
@@ -343,7 +367,7 @@ full CSV is never returned to the client.
 
 Each feed import is a full snapshot replacement. Old product rows are deleted
 before the new snapshot is inserted. The import is an administrative
-batch process; it is not performed by Flutter and is not a request-time
+batch process; it is not performed by the Web client and is not a request-time
 operation.
 
 Product facts must retain their source (`shopee_product_feed`) and feed snapshot
@@ -354,7 +378,7 @@ clear extraction failure and does not invent product facts.
 
 The short-link resolver and D1 query remain server-side. The Go backend may
 call the Worker lookup endpoint, or use another server-side D1 access method.
-Flutter may display an image URL from `cf.shopee.co.th`, but it must not
+The Web client may display an image URL from `cf.shopee.co.th`, but it must not
 perform the Shopee short-link redirect or query D1 directly.
 
 **Fallback options if the feed misses a product** (in priority order):
@@ -379,7 +403,7 @@ with tests in `app/test/unit/shopee_client_extractor_test.dart`.
 ### Provider interfaces
 ProductExtractor, CreativeLLM, VideoGenerator (explicit R2V capability), PaymentGateway. v1 has no ExchangeRateSource (no FX conversion).
 
-Keep secrets server-side using managed secret storage. Never embed provider/payment secrets in Flutter. Keep business logic independent of provider adapters.
+Keep secrets server-side using managed secret storage. Never embed provider/payment secrets in the Web client. Keep business logic independent of provider adapters.
 
 ## 11. Core data model
 
@@ -497,7 +521,7 @@ Keep architecture extensible without implementing these prematurely.
 
 - Product Input is the default entry screen; there is no Home/Dashboard.
 - Product Input accepts `shopee.co.th` and `s.shopee.co.th` URLs, optional
-  brief, video format and optional character identity input.
+  brief and optional character identity input. Video format is fixed to 9:16.
   Default is AI-designed face/character. Other choices are upload authorized
   face photo with face consent or reuse a saved Character.
 - Product Input proceeds directly to Creative Preview; no Product Analysis screen.
@@ -514,9 +538,9 @@ Keep architecture extensible without implementing these prematurely.
 
 ## 18. Open questions and risks
 
-- **Shopee product lookup:** The primary Shopee source is now client-side
-  anonymous PDP extraction (2026-12-19 POC, verified on a real device): the
-  Flutter client fetches the canonical product page with a mobile UA and
+- **Shopee product lookup:** The primary Shopee source is client-side
+  anonymous PDP extraction: the Web client/Chrome Extension fetches the
+  canonical product page with a browser UA and
   standard headers, parses `og:title` / `og:image` / `og:description` and
   image hashes, and sends the user-selected images to the backend as
   `productImages`. The D1 Product Feed remains a fallback and the source of
@@ -537,5 +561,5 @@ Keep architecture extensible without implementing these prematurely.
 - **Provider selection:** confirm exact R2V model, duration limits, reference-image limits, Thai audio support and actual cost.
 - **Scene duration:** storyboard scene durations must fit the selected provider/model. Do not assume 5-second scenes are supported.
 - **Pricing:** provider prices change; use versioned pricing and live estimates where available. v1 does not convert FX — THB per-second rates are configured directly.
-- **CreativeLLM:** v1 uses an OpenAI-compatible chat completions adapter (`backend/internal/adapter/llm/openai_compat.go`) pointed at Deploy.com (`https://api.deploy.com/api/v1`, models `deepseek-ai/deepseek-v4.1-flash-1214` or `zai-org/glm-5.3-flash`; see `contracts/provider/deploy.md`). Env: `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_JSON_MODE`. No API key yet; the adapter is implemented against the documented API and tested with a mock HTTP server, and returns `ErrNotConfigured` when `LLM_API_KEY` is absent.
+- **CreativeLLM:** v1 uses an OpenAI-compatible chat completions adapter (`backend/internal/adapter/llm/openai_compat.go`) pointed at Deploy.com (`https://api.deploy.com/api/v1`, models `deepseek-ai/deepseek-v4.1-flash-1214` or `zai-org/glm-5.3-flash`; see `contracts/provider/deploy.md`). Env: `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_JSON_MODE`. No API key yet; the adapter is implemented against the documented API and tested with a mock HTTP server, and returns `ErrNotConfigured` when `LLM_API_KEY` is absent. Secrets are stored as Wrangler secrets on Cloudflare and fetched by the Go API at startup via `GET /provider-config` (see "Provider secrets" under §10).
 - **Prototype:** `prototype/index.html` is an illustrative UX/UI example, not a production app. Its mock data, prices and interactions are not acceptance criteria.

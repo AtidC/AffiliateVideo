@@ -22,18 +22,32 @@ interface CreativePreviewState {
   editedComponents: Set<string>;
   componentVersions: Record<string, number>;
   history: CreativePlan[];
+  isLoading: boolean;
+  previewError: string | null;
+  progressStep: number;
+  referenceImages: string[];
+  durationSeconds: number;
+  resolution: '480p' | '720p';
 }
 
 interface CreativePreviewContextValue extends CreativePreviewState {
   remainingSatang: number;
   canAfford: boolean;
   canUndo: boolean;
-  loadPlan: (plan: CreativePlan) => void;
+  loadPlan: (plan: CreativePlan, referenceImages?: string[]) => void;
   editComponent: (key: string, value: string) => Promise<void>;
   undo: () => void;
   formattedCost: () => string;
   formattedWallet: () => string;
   formattedRemaining: () => string;
+  beginPreview: (referenceImages: string[]) => void;
+  setProgressStep: (step: number) => void;
+  completePreview: (plan: CreativePlan) => void;
+  failPreview: (error: string) => void;
+  setGenerationSettings: (
+    durationSeconds: number,
+    resolution: '480p' | '720p',
+  ) => void;
 }
 
 const defaultVersions: Record<string, number> = {
@@ -59,12 +73,21 @@ export function CreativePreviewProvider({ children }: { children: ReactNode }) {
     editedComponents: new Set(),
     componentVersions: {},
     history: [],
+    isLoading: false,
+    previewError: null,
+    progressStep: 0,
+    referenceImages: [],
+    durationSeconds: 15,
+    resolution: '720p',
   });
 
   const stateRef = useRef(state);
   stateRef.current = state;
 
-  const loadPlan = useCallback((plan: CreativePlan) => {
+  const loadPlan = useCallback((
+    plan: CreativePlan,
+    referenceImages: string[] = [],
+  ) => {
     setState({
       plan,
       walletSatang: 25000,
@@ -72,7 +95,60 @@ export function CreativePreviewProvider({ children }: { children: ReactNode }) {
       editedComponents: new Set(),
       componentVersions: { ...defaultVersions },
       history: [],
+      isLoading: false,
+      previewError: null,
+      progressStep: 3,
+      referenceImages,
+      durationSeconds: 15,
+      resolution: '720p',
     });
+  }, []);
+
+  const beginPreview = useCallback((referenceImages: string[]) => {
+    setState((prev) => ({
+      ...prev,
+      isLoading: true,
+      previewError: null,
+      progressStep: 0,
+      referenceImages,
+    }));
+  }, []);
+
+  const setProgressStep = useCallback((step: number) => {
+    setState((prev) => ({ ...prev, progressStep: step }));
+  }, []);
+
+  const completePreview = useCallback((plan: CreativePlan) => {
+    setState((prev) => ({
+      plan,
+      walletSatang: 25000,
+      revision: plan.revision,
+      editedComponents: new Set(),
+      componentVersions: { ...defaultVersions },
+      history: [],
+      isLoading: false,
+      previewError: null,
+      progressStep: 3,
+      referenceImages: prev.referenceImages,
+      durationSeconds: prev.durationSeconds,
+      resolution: prev.resolution,
+    }));
+  }, []);
+
+  const failPreview = useCallback((error: string) => {
+    setState((prev) => ({
+      ...prev,
+      isLoading: false,
+      previewError: error,
+      progressStep: 3,
+    }));
+  }, []);
+
+  const setGenerationSettings = useCallback((
+    durationSeconds: number,
+    resolution: '480p' | '720p',
+  ) => {
+    setState((prev) => ({ ...prev, durationSeconds, resolution }));
   }, []);
 
   const editComponentAction = useCallback(async (key: string, value: string) => {
@@ -171,8 +247,23 @@ export function CreativePreviewProvider({ children }: { children: ReactNode }) {
       formattedCost: () => formatSatang(state.plan.estimatedCostSatang),
       formattedWallet: () => formatSatang(state.walletSatang),
       formattedRemaining: () => formatSatang(remainingSatang),
+      beginPreview,
+      setProgressStep,
+      completePreview,
+      failPreview,
+      setGenerationSettings,
     };
-  }, [state, loadPlan, editComponentAction, undo]);
+  }, [
+    state,
+    loadPlan,
+    editComponentAction,
+    undo,
+    beginPreview,
+    setProgressStep,
+    completePreview,
+    failPreview,
+    setGenerationSettings,
+  ]);
 
   return (
     <CreativePreviewContext.Provider value={value}>

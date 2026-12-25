@@ -1,6 +1,6 @@
 # AffiliateVideo — Folder Structure
 
-Version 1.0 · Monorepo · Flutter + Go + Firebase
+Version 1.0 · Monorepo · React/TypeScript Web + Go + Firebase
 
 ## 1. ภาพรวม
 
@@ -9,7 +9,8 @@ AffiliateVideo/
 ├── README.md
 ├── docs/
 ├── prototype/
-├── app/                    # Flutter client
+├── web/                    # primary React/TypeScript client
+├── app/                    # Flutter Android port (later)
 ├── backend/                # Go API + orchestration
 ├── contracts/              # JSON schemas + API contracts
 ├── infra/                  # Firebase / GCP config
@@ -21,8 +22,8 @@ AffiliateVideo/
 - **แยก client / backend / contracts / infra** ชัดเจน
 - **contracts เป็น single source of truth** สำหรับ schema ที่ใช้ร่วมกัน
 - **provider adapter อยู่หลัง interface** เปลี่ยน provider ได้โดยไม่แตะ business logic
-- **financial logic อยู่ backend เท่านั้น** ไม่มีใน Flutter
-- **prototype ไม่ใช่ production code** แยกออกจาก `app/`
+- **financial logic อยู่ backend เท่านั้น** ไม่มีใน Web/Flutter
+- **prototype ไม่ใช่ production code** แยกออกจาก `web/`
 
 ## 2. Root
 
@@ -40,6 +41,7 @@ AffiliateVideo/
 │   └── FOLDER_STRUCTURE.md
 ├── prototype/
 │   └── index.html              # illustrative UX/UI only
+├── web/
 ├── app/
 ├── backend/
 ├── contracts/
@@ -47,12 +49,45 @@ AffiliateVideo/
 ├── scripts/
 └── .github/
     └── workflows/
+        ├── web-ci.yml
         ├── app-ci.yml
         ├── backend-ci.yml
         └── deploy.yml
 ```
 
-## 3. Flutter app (`app/`)
+## 3. Web app (`web/`)
+
+```text
+web/
+├── package.json
+├── tsconfig.json
+├── vite.config.ts
+├── public/
+│   └── shopee_extension_bridge.js
+├── src/
+│   ├── main.tsx
+│   ├── App.tsx
+│   ├── core/
+│   │   ├── api/
+│   │   └── utils/
+│   ├── features/
+│   │   ├── product_input/
+│   │   ├── creative_preview/
+│   │   ├── generation/
+│   │   ├── result/
+│   │   ├── wallet/
+│   │   ├── projects/
+│   │   └── characters/
+│   └── shared/
+└── test/
+```
+
+Web เป็น primary target ของ v1. `product_input` ใช้ Chrome Extension bridge
+สำหรับ Shopee extraction; `creative_preview` เก็บ component state/edit flow;
+`generation` เรียก backend confirm-and-generate; repository modules เป็น
+ขอบเขต API ที่ UI ไม่ควรเรียก provider โดยตรง.
+
+## 4. Flutter Android port (`app/`) — later
 
 ```text
 app/
@@ -228,7 +263,7 @@ app/
     └── icons/
 ```
 
-## 4. Go backend (`backend/`)
+## 5. Go backend (`backend/`)
 
 ```text
 backend/

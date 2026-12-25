@@ -8,6 +8,7 @@
   "required": [
     "schemaVersion",
     "projectId",
+    "productTitle",
     "revision",
     "product",
     "audience",
@@ -19,6 +20,7 @@
     "audio",
     "cta",
     "rationale",
+    "videoPrompt",
     "scenes",
     "status",
     "createdAt"
@@ -26,6 +28,7 @@
   "properties": {
     "schemaVersion": { "const": "1.4" },
     "projectId": { "type": "string", "minLength": 1 },
+    "productTitle": { "type": "string", "minLength": 1 },
     "revision": { "type": "integer", "minimum": 1 },
     "product": {
       "type": "object",
@@ -45,6 +48,7 @@
     "audio": { "type": "string", "minLength": 1 },
     "cta": { "type": "string", "minLength": 1 },
     "rationale": { "type": "string", "minLength": 1 },
+    "videoPrompt": { "type": "string", "minLength": 1 },
     "scenes": {
       "type": "array",
       "minItems": 1,
@@ -63,7 +67,7 @@
         ],
         "properties": {
           "sceneId": { "type": "string", "pattern": "^scene-[0-9]{2}$" },
-          "durationSeconds": { "type": "integer", "minimum": 2, "maximum": 30 },
+          "durationSeconds": { "type": "integer", "minimum": 2, "maximum": 45 },
           "purpose": { "type": "string", "minLength": 1 },
           "visualAction": { "type": "string", "minLength": 1 },
           "camera": { "type": "string", "minLength": 1 },

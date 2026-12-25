@@ -1,4 +1,4 @@
-.PHONY: test test-backend test-app lint lint-backend lint-app dev-backend dev-web web-build web-serve d1-sql d1-import csv-peek csv-count csv-cols csv-search
+.PHONY: test test-backend test-web test-app lint lint-backend lint-web lint-app dev-backend backend-log-tail backend-log-grep dev-web web-build web-serve d1-sql d1-import csv-peek csv-count csv-cols csv-search
 
 # Shopee product feed CSV to inspect
 CSV_FILE ?= data/shopee/1006_200101_Product Feed All Global Category_20261218T060217_1.csv
@@ -29,30 +29,45 @@ csv-search:
 	@test -n "$(CSV_ITEMID)" || { echo "usage: make csv-search CSV_ITEMID=<itemid>"; exit 1; }
 	python3 scripts/search_item.py "$(CSV_FILE)" "$(CSV_ITEMID)" $(if $(CSV_COLS),--cols "$(CSV_COLS)")
 
-test: test-backend test-app
+test: test-backend test-web
 
 D1_DATABASE ?= affiliate-video
 D1_CSV_FILES ?= data/shopee/1006_200101.csv data/shopee/1006_200189.csv
 D1_IMPORT_SQL ?= data/shopee/d1_import.sql
+BACKEND_LOG_FILE ?= /tmp/affiliate-video-backend.log
+BACKEND_LOG_REQUEST_ID ?=
 
 test: test-backend test-app
 
 test-backend:
 	cd backend && CGO_ENABLED=0 go test ./...
 
+test-web:
+	cd web && npm test
+
 test-app:
 	cd app && flutter test
 
-lint: lint-backend lint-app
+lint: lint-backend lint-web
 
 lint-backend:
 	cd backend && go vet ./...
+
+lint-web:
+	cd web && npm run typecheck
 
 lint-app:
 	cd app && flutter analyze
 
 dev-backend:
-	cd backend && go run ./cmd/api
+	cd backend && { set -a; [ -f ../.env ] && . ../.env; set +a; } && LOG_FILE="$(BACKEND_LOG_FILE)" CGO_ENABLED=0 go run ./cmd/api
+
+backend-log-tail:
+	@tail -f "$(BACKEND_LOG_FILE)"
+
+backend-log-grep:
+	@test -n "$(BACKEND_LOG_REQUEST_ID)" || { echo "usage: make backend-log-grep BACKEND_LOG_REQUEST_ID=<requestID>"; exit 1; }
+	@grep "$(BACKEND_LOG_REQUEST_ID)" "$(BACKEND_LOG_FILE)"
 
 # Run the Web Project (Vite + React) and open its URL in Brave.
 # Loads the Shopee Extractor extension automatically via --load-extension.

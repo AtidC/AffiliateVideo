@@ -2,7 +2,7 @@
 
 ## 1. Role and working rules
 
-Act as a senior Flutter + Go engineer implementing this repository from its actual state.
+Act as a senior React/TypeScript + Go engineer implementing this repository from its actual state.
 
 Before coding:
 1. Inspect repository structure, existing source, dependencies, tests, CI and Git history.
@@ -36,7 +36,8 @@ Adapt to existing repository; do not impose this layout if a suitable structure 
     UI_DESIGN.md
     DEVELOPMENT_GUIDE.md
   prototype/    # illustrative UX/UI only, not production app
-  app/          # Flutter, if monorepo
+  web/          # React/TypeScript primary Web client
+  app/          # Flutter Android port, later
   backend/      # Go API and orchestration
   infra/        # Firebase/GCP config
   contracts/    # JSON schemas and API contracts
@@ -50,7 +51,7 @@ Inspect repo, branches, CI, existing app/backend and tests. Record baseline comm
 **Done when:** architecture and gaps are documented; existing build/test baseline is recorded.
 
 ### M1 — UI shell with mock data
-Build auth/navigation shell, Product Input, Creative Preview with independent editable cards, Generation Progress, Video Result, Wallet/top-up mock UI, Projects and Character Library mock screens. Phone and tablet layouts.
+Build auth/navigation shell, Product Input, Creative Preview with independent editable cards, Generation Progress, Video Result, Wallet/top-up mock UI, Projects and Character Library mock screens. Responsive desktop/mobile browser layouts.
 
 **Done when:** navigation and component-edit interactions work; Creative Preview is mandatory; no real payment or video provider calls exist yet.
 
@@ -118,6 +119,8 @@ Before coding an adapter, verify and document official:
 - rate and concurrency limits.
 
 v1 connects to **Higgsfield only** (see SPECIFICATION.md §7.4 for verified endpoints and constraints). HappyWan and Kling AI are not integrated in v1. CreativeLLM uses an OpenAI-compatible adapter pointed at **Deploy.com** (`https://api.deploy.com/api/v1`, models `deepseek-ai/deepseek-v4.1-flash-1214` / `zai-org/glm-5.3-flash`, see `contracts/provider/deploy.md`). No API keys are provisioned yet: adapters are implemented against documented APIs, tested with mock HTTP servers, and return `ErrNotConfigured` when credentials are absent. Re-verify before production.
+
+Provider credentials (`LLM_API_KEY`, `HF_API_KEY_ID`, `HF_API_KEY_SECRET`) are stored as **Wrangler secrets on Cloudflare** (free; no GCP Secret Manager) and served to the Go API by the Worker endpoint `GET /provider-config` (auth: `X-State-Token`). The Go API fetches them once at startup; plain env vars override for local dev. Configure with `npx wrangler secret put <NAME>` in `worker/`.
 
 Payment provider: verify merchant eligibility, PromptPay/card availability, current fees/VAT, webhook signatures and refund/dispute behavior.
 

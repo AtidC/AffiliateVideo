@@ -27,7 +27,7 @@ func TestOpenAICompatGenerateCreativePlan(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&gotBody)
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"choices": []map[string]any{{
-				"message":       map[string]string{"content": `{"schemaVersion":"1.3","concept":"test"}`},
+				"message":       map[string]string{"content": `{"schemaVersion":"1.4","concept":"test"}`},
 				"finish_reason": "stop",
 			}},
 		})
@@ -45,7 +45,7 @@ func TestOpenAICompatGenerateCreativePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, `"schemaVersion":"1.3"`) {
+	if !strings.Contains(out, `"schemaVersion":"1.4"`) {
 		t.Fatalf("out = %q", out)
 	}
 	if gotAuth != "Bearer sk-test" {
@@ -59,6 +59,14 @@ func TestOpenAICompatGenerateCreativePlan(t *testing.T) {
 	}
 	if len(gotBody.Messages) != 2 || gotBody.Messages[0].Role != "system" || gotBody.Messages[1].Role != "user" {
 		t.Fatalf("messages = %+v", gotBody.Messages)
+	}
+	if !strings.Contains(gotBody.Messages[0].Content, `schemaVersion "1.4"`) {
+		t.Fatalf("system prompt has wrong schema version: %q", gotBody.Messages[0].Content)
+	}
+	for _, field := range []string{`"audience": "string"`, `"videoPrompt": "string"`, `"sceneId": "scene-01"`, `"durationSeconds": 5`, `"r2vPrompt": "string"`} {
+		if !strings.Contains(gotBody.Messages[0].Content, field) {
+			t.Fatalf("system prompt missing required field shape %s: %q", field, gotBody.Messages[0].Content)
+		}
 	}
 	if !strings.Contains(gotBody.Messages[1].Content, "price_thb: 199.00") {
 		t.Fatalf("user prompt missing facts: %q", gotBody.Messages[1].Content)

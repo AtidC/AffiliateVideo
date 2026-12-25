@@ -23,6 +23,7 @@ export interface CreativePlan {
   audio: string;
   cta: string;
   rationale: string;
+  videoPrompt: string;
   scenes: StoryboardScene[];
   estimatedCostSatang: number;
   facts: string[];
@@ -64,6 +65,9 @@ export function creativePlanFromJson(
     audio: String(json.audio ?? ''),
     cta: String(json.cta ?? ''),
     rationale: String(json.rationale ?? ''),
+    videoPrompt:
+      String(json.videoPrompt ?? '') ||
+      scenes.map((scene) => scene.r2vPrompt).filter(Boolean).join('\n\n'),
     scenes,
     estimatedCostSatang,
     facts: ((product.facts as unknown[] | undefined) ?? []).filter(
@@ -95,6 +99,8 @@ export const mockCreativePlan: CreativePlan = {
   cta: 'ลองดูรายละเอียดเพิ่มเติมได้เลย',
   rationale:
     'รูปแบบ Routine ทำให้ผู้ชมเข้าใจบริบทการใช้สินค้าได้เร็ว และเปิดพื้นที่ให้เล่าเรื่องอย่างเป็นธรรมชาติ โดยไม่ต้องพึ่งคำกล่าวอ้างที่ยังไม่ยืนยัน',
+  videoPrompt:
+    'Create a 9:16 vertical affiliate Reel. Keep the product and character visually consistent across all shots. Use physically plausible actions, no duplicate or spawned objects, and maintain character wardrobe and identity.',
   scenes: [
     {
       id: 'scene-01',

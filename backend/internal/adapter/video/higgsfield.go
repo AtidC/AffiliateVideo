@@ -14,9 +14,9 @@ import (
 
 const (
 	higgsfieldBaseURL = "https://api.higgsfield.ai"
-	// DefaultModel is the v1 R2V model: Wan 3.0 reference-to-video
-	// (2-30 s, 480p/720p/1080p, 9:16/1:1/16:9, native audio).
-	DefaultModel = "alibaba/wan-3.0/reference-to-video"
+	// DefaultModel is the v1 R2V model: Happy Wan reference-to-video
+	// (2-45 s, 480p/720p/1080p, 9:16, native audio).
+	DefaultModel = "alibaba/happy-wan/reference-to-video"
 )
 
 // HiggsfieldGenerator is the v1 VideoGenerator adapter for Higgsfield.
@@ -117,12 +117,15 @@ func (g *HiggsfieldGenerator) Submit(ctx context.Context, req SceneRequest) (*Jo
 	if len(images) == 0 {
 		return nil, ErrUnsupported
 	}
-	if req.DurationSeconds < 2 || req.DurationSeconds > 30 {
-		return nil, fmt.Errorf("%w: duration %d out of range 2-30", ErrUnsupported, req.DurationSeconds)
+	if req.DurationSeconds < 2 || req.DurationSeconds > 45 {
+		return nil, fmt.Errorf("%w: duration %d out of range 2-45", ErrUnsupported, req.DurationSeconds)
 	}
 	resolution := req.Resolution
 	if resolution == "" {
-		resolution = "1080p"
+		resolution = "720p"
+	}
+	if resolution != "480p" && resolution != "720p" {
+		return nil, fmt.Errorf("%w: resolution %s is not supported", ErrUnsupported, resolution)
 	}
 	aspect := req.AspectRatio
 	if aspect == "" {

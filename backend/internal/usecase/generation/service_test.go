@@ -74,7 +74,7 @@ func TestConfirmAndGenerateSuccess(t *testing.T) {
 	svc := NewService(ledger, gen, testPricing())
 	run, err := svc.ConfirmAndGenerate(context.Background(), ConfirmRequest{
 		ProjectID: "p1", OwnerID: "u1", PlanRevision: 1,
-		Scenes: testScenes(), References: testRefs(), AspectRatio: "9:16", Resolution: "1080p",
+		Scenes: testScenes(), References: testRefs(), AspectRatio: "9:16", Resolution: "720p",
 		IdempotencyKey: "confirm-1",
 	})
 	if err != nil {
@@ -111,6 +111,26 @@ func TestConfirmRequiresReferences(t *testing.T) {
 	})
 	if !errors.Is(err, ErrInvalidState) {
 		t.Fatalf("err = %v, want ErrInvalidState", err)
+	}
+
+}
+
+func TestEstimateSupports480p720pAnd45Seconds(t *testing.T) {
+	svc := NewService(fundedLedger(t), &scriptedGenerator{}, testPricing())
+	for _, tc := range []struct {
+		resolution string
+		want       domain.Satang
+	}{
+		{resolution: "480p", want: 31500},
+		{resolution: "720p", want: 31500},
+	} {
+		got, err := svc.Estimate(45, tc.resolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != tc.want {
+			t.Fatalf("%s estimate = %d want %d", tc.resolution, got, tc.want)
+		}
 	}
 }
 

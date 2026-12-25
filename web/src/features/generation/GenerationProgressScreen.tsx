@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ApiException } from '../../core/api/client';
 import { formatSatang } from '../../core/utils/money';
 import { useCreativePreview } from '../creative_preview/CreativePreviewContext';
+import { VIDEO_FORMAT } from '../creative_preview/creativeRepository';
 import {
   confirmAndGenerate,
   pollRun,
@@ -46,10 +47,14 @@ export function GenerationProgressScreen() {
         projectId: plan.projectId,
         planRevision: plan.revision,
         idempotencyKey: `confirm-${plan.projectId}-${plan.revision}`,
-        aspectRatio: '9:16',
-        resolution: '1080p',
+        aspectRatio: VIDEO_FORMAT,
+        resolution: preview.resolution,
         generateAudio: true,
-        references: [],
+        durationSeconds: preview.durationSeconds,
+        references: preview.referenceImages.map((url) => ({
+          type: 'product_image',
+          url,
+        })),
       });
       if (result.status === 'submitted' || result.status === 'processing') {
         result = await pollRun(result.id);
@@ -60,7 +65,12 @@ export function GenerationProgressScreen() {
     } finally {
       setBusy(false);
     }
-  }, [preview.plan]);
+  }, [
+    preview.plan,
+    preview.durationSeconds,
+    preview.referenceImages,
+    preview.resolution,
+  ]);
 
   useEffect(() => {
     if (startedRef.current) return;
@@ -122,7 +132,7 @@ export function GenerationProgressScreen() {
           <>
             <div className="card">
               <div className="row between">
-                <strong>R2V 1080p</strong>
+                <strong>R2V {preview.resolution}</strong>
                 <span className="chip static">{statusLabel(run.status)}</span>
               </div>
               <div className="progress-track" style={{ marginTop: 12 }}>

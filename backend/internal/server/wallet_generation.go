@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/AtidC/AffiliateVideo/backend/internal/adapter/video"
@@ -84,13 +85,33 @@ func (s *Server) handleTopup(w http.ResponseWriter, r *http.Request) {
 
 // --- Generation endpoints ---
 
+func (s *Server) handleEstimate(w http.ResponseWriter, r *http.Request) {
+	duration, err := strconv.Atoi(r.URL.Query().Get("durationSeconds"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_duration", "durationSeconds must be an integer")
+		return
+	}
+	resolution := r.URL.Query().Get("resolution")
+	estimate, err := s.generation.Estimate(duration, resolution)
+	if err != nil {
+		writeGenerationError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"durationSeconds": duration,
+		"resolution":      resolution,
+		"estimateSatang":  estimate,
+	})
+}
+
 type confirmGenerateRequest struct {
-	PlanRevision   int    `json:"planRevision"`
-	IdempotencyKey string `json:"idempotencyKey"`
-	AspectRatio    string `json:"aspectRatio"`
-	Resolution     string `json:"resolution"`
-	GenerateAudio  bool   `json:"generateAudio"`
-	References     []struct {
+	PlanRevision    int    `json:"planRevision"`
+	IdempotencyKey  string `json:"idempotencyKey"`
+	AspectRatio     string `json:"aspectRatio"`
+	Resolution      string `json:"resolution"`
+	GenerateAudio   bool   `json:"generateAudio"`
+	DurationSeconds int    `json:"durationSeconds"`
+	References      []struct {
 		Type string `json:"type"`
 		URL  string `json:"url"`
 	} `json:"references"`
@@ -118,12 +139,20 @@ func (s *Server) handleConfirmAndGenerate(w http.ResponseWriter, r *http.Request
 		return
 	}
 	scenes := make([]generation.ScenePlan, 0, len(plan.Scenes))
-	for _, sc := range plan.Scenes {
+	if req.DurationSeconds > 0 {
 		scenes = append(scenes, generation.ScenePlan{
-			SceneID:         sc.SceneID,
-			DurationSeconds: sc.DurationSeconds,
-			R2VPrompt:       sc.R2VPrompt,
+			SceneID:         "scene-01",
+			DurationSeconds: req.DurationSeconds,
+			R2VPrompt:       plan.VideoPrompt,
 		})
+	} else {
+		for _, sc := range plan.Scenes {
+			scenes = append(scenes, generation.ScenePlan{
+				SceneID:         sc.SceneID,
+				DurationSeconds: sc.DurationSeconds,
+				R2VPrompt:       sc.R2VPrompt,
+			})
+		}
 	}
 	refs := make([]video.ReferenceInput, 0, len(req.References))
 	for _, ref := range req.References {

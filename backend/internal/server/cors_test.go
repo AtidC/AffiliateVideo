@@ -11,7 +11,7 @@ func TestCORSPreflightFromLocalhost(t *testing.T) {
 	req := httptest.NewRequest(http.MethodOptions, "/v1/projects/p1/creative-preview", nil)
 	req.Header.Set("Origin", "http://localhost:8081")
 	req.Header.Set("Access-Control-Request-Method", "POST")
-	req.Header.Set("Access-Control-Request-Headers", "content-type,x-user-id")
+	req.Header.Set("Access-Control-Request-Headers", "content-type,x-user-id,x-request-id")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 
@@ -21,7 +21,7 @@ func TestCORSPreflightFromLocalhost(t *testing.T) {
 	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "http://localhost:8081" {
 		t.Fatalf("allow-origin = %q", got)
 	}
-	if got := rec.Header().Get("Access-Control-Allow-Headers"); got != "Content-Type, X-User-ID" {
+	if got := rec.Header().Get("Access-Control-Allow-Headers"); got != "Content-Type, X-User-ID, X-Request-ID" {
 		t.Fatalf("allow-headers = %q", got)
 	}
 }

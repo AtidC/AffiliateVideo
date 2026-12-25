@@ -36,7 +36,7 @@ func TestHiggsfieldSubmitAndPoll(t *testing.T) {
 	var gotBody higgsfieldSubmitRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/alibaba/wan-3.0/reference-to-video":
+		case r.Method == http.MethodPost && r.URL.Path == "/alibaba/happy-wan/reference-to-video":
 			gotAuth = r.Header.Get("Authorization")
 			gotIdem = r.Header.Get("Idempotency-Key")
 			gotPath = r.URL.Path
@@ -66,7 +66,7 @@ func TestHiggsfieldSubmitAndPoll(t *testing.T) {
 		Prompt:          "product on a table",
 		DurationSeconds: 5,
 		AspectRatio:     "9:16",
-		Resolution:      "1080p",
+		Resolution:      "720p",
 		GenerateAudio:   true,
 		IdempotencyKey:  "idem-1",
 		References: []ReferenceInput{
@@ -86,7 +86,7 @@ func TestHiggsfieldSubmitAndPoll(t *testing.T) {
 	if gotIdem != "idem-1" {
 		t.Fatalf("idempotency = %q", gotIdem)
 	}
-	if gotPath != "/alibaba/wan-3.0/reference-to-video" {
+	if gotPath != "/alibaba/happy-wan/reference-to-video" {
 		t.Fatalf("path = %q", gotPath)
 	}
 	if len(gotBody.ImageURLs) != 2 || gotBody.Duration != 5 || gotBody.AspectRatio != "9:16" || !gotBody.GenerateAudio {
@@ -99,6 +99,29 @@ func TestHiggsfieldSubmitAndPoll(t *testing.T) {
 	}
 	if polled.Status != "succeeded" || polled.OutputURL != "https://cdn.example.com/out.mp4" {
 		t.Fatalf("polled = %+v", polled)
+	}
+}
+
+func TestHiggsfieldHappyWanSupports45Seconds(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body higgsfieldSubmitRequest
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Duration != 45 || body.Resolution != "480p" {
+			t.Fatalf("body = %+v", body)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status": "queued", "request_id": "req-45",
+		})
+	}))
+	defer srv.Close()
+	g := NewHiggsfieldGenerator("id", "secret")
+	g.BaseURL = srv.URL
+	_, err := g.Submit(context.Background(), SceneRequest{
+		Prompt: "long prompt", DurationSeconds: 45, Resolution: "480p",
+		References: []ReferenceInput{{Type: "product_image", URL: "https://img.example.com/p.jpg"}},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -27,7 +27,7 @@ Version 1.0 · Based on SPECIFICATION.md v1.3 · Working project name: Affiliate
 
 ## 3. ลำดับงานและ timeline (indicative)
 
-สมมติทีม 2–3 คน (Flutter + Go + QA/part-time) ระยะเวลา MVP ประมาณ 10–14 สัปดาห์
+สมมติทีม 2–3 คน (Web + Go + QA/part-time) ระยะเวลา MVP ประมาณ 10–14 สัปดาห์
 
 | Phase | ระยะเวลา | เป้าหมาย |
 |---|---|---|
@@ -53,7 +53,7 @@ Version 1.0 · Based on SPECIFICATION.md v1.3 · Working project name: Affiliate
   - endpoint R2V ที่ตรวจจาก docs: `POST /wan/v2.7/reference-to-video`, `POST /alibaba/wan-3.0/reference-to-video`, `POST /bytedance/seedance-2.5/reference-to-video`, `POST /kling-video/omni/image-reference`, `POST /kling-video/o3/image-reference`
   - lifecycle: submit → `request_id`/`status_url`/`cancel_url`; poll `status_url` หรือ webhook; `Idempotency-Key`; statuses `queued`/`in_progress`/`completed`/`failed`/`nsfw`/`canceled`
   - billing: pay-as-you-go; `failed`/`nsfw` ไม่คิดเงิน; output เก็บ 7 วัน; estimate `POST /estimate/{model}` → `{"usd": "..."}`
-  - default model v1: `alibaba/wan-3.0/reference-to-video` (2–30 s, 480p/720p/1080p, 9:16/1:1/16:9, native audio)
+  - provider capability: `alibaba/happy-wan/reference-to-video` (2–45 s, 480p/720p/1080p, 9:16, native audio); App v1 ส่ง 480p/720p และ 9:16 เท่านั้น
   - **ค้าง:** live spike ด้วย key จริงเมื่อได้ key (วัด actual cost, latency, reference fidelity, character consistency, audio quality)
 - **Shopee extraction spike — เสร็จแล้ว (2026-12-17):**
   - ✅ Short link `s.shopee.co.th` resolve ได้ (extract `httpUrl` จาก inline script)
@@ -104,21 +104,21 @@ Version 1.0 · Based on SPECIFICATION.md v1.3 · Working project name: Affiliate
 **เป้าหมาย:** โครงสร้างโปรเจกต์ที่ build/test/deploy ได้
 
 **งาน:**
-- สร้าง monorepo structure: `app/` (Flutter), `backend/` (Go), `contracts/` (JSON schemas), `infra/`
+- สร้าง monorepo structure: `web/` (React/TS primary), `backend/` (Go), `contracts/` (JSON schemas), `infra/`; `app/` (Flutter) เป็น Android port ภายหลัง
 - ตั้ง CI: format, lint, unit test, build
 - Firebase project: Auth, Firestore, Cloud Storage, Cloud Functions/Run
 - Go backend skeleton: health check, auth middleware, error format, request ID, structured logging
-- Flutter app shell: theme, navigation (Create, Projects, Wallet, Characters), routing, state management (Riverpod)
+- Web app shell: theme, navigation (Create, Projects, Wallet, Characters), routing และ responsive layout
 - Design system: สี, typography ไทย, spacing, ปุ่ม, card, bottom sheet, loading/empty/error states
 - Mock data layer สำหรับ UI development
 
 **Deliverables:**
-- แอป build ได้บน iOS/Android
-- Backend deploy ได้บน Cloud Run/Functions
-- CI ผ่านทั้ง Flutter และ Go
+- Web build/test ได้บน desktop/mobile browser
+- Backend deploy ได้ (Go API นอก Cloudflare + Worker data layer บน Cloudflare)
+- CI ผ่านทั้ง Web และ Go
 
 **Exit criteria:**
-- `flutter analyze`, `flutter test`, `go test ./...` ผ่าน
+- `npm test`, `npm run build`, `go test ./...` ผ่าน
 - แอปเปิดหน้า Product Input ได้
 - Backend health endpoint ตอบ 200
 
@@ -137,13 +137,15 @@ Version 1.0 · Based on SPECIFICATION.md v1.3 · Working project name: Affiliate
 - Versioned JSON Schema สำหรับ creative plan (`schemaVersion: "1.4"`) — **เสร็จแล้ว:** `contracts/creative-plan.schema.json` + `domain.CreativePlan.Validate()`
 - `POST /v1/projects`, `POST /v1/projects/{id}/creative-preview` — **creative-preview เสร็จแล้ว (in-memory service + DeepSeek adapter)**
 - Shopee D1 lookup Worker — **เสร็จแล้ว:** `worker/` (Cloudflare Worker + `wrangler.toml`), `shopee.go` เปลี่ยนเป็นเรียก Worker lookup แทน scrape
+- Provider secrets บน Cloudflare — **เสร็จแล้ว (2026-12-23):** เก็บ `LLM_API_KEY` / `HF_API_KEY_ID` / `HF_API_KEY_SECRET` เป็น Wrangler secrets (ไม่ใช้ GCP Secret Manager) — Worker endpoint `GET /provider-config` (auth ด้วย `X-State-Token`) คืนค่าให้ Go API ดึงตอน startup (`statestore.FetchProviderConfig`); env vars ยัง override ได้สำหรับ dev บนเครื่อง
+- Higgsfield presigned upload — **เสร็จแล้ว (2026-12-23):** `POST /v1/uploads/image` → backend ขอ upload URL จาก Higgsfield (`POST /files/generate-upload-url`) → client อัปโหลดไฟล์ตรงเข้า provider storage (server ไม่เก็บรูป) → ใช้ `publicUrl` เป็น `image_urls` ตอน call model; adapter: `video.Uploader` interface + `HiggsfieldGenerator.CreateUploadURL`
 - Component versioning: `creative_components` เก็บ version, status, content — **เสร็จแล้ว (in-memory)**
 - `PATCH /v1/projects/{id}/creative-components/{componentId}` — แก้เฉพาะ component ที่ระบุ — **เสร็จแล้ว** (expectedVersion → 409 ถ้า stale)
 - Dependency diff: ถ้า component อื่นต้องเปลี่ยน ให้เสนอ diff แยกและรอผู้ใช้ยืนยัน — ยังไม่ทำ
-- Undo/restore และ immutable approved revision — **undo ฝั่ง Flutter + approve ฝั่ง backend เสร็จแล้ว**
+- Undo/restore และ immutable approved revision — **undo ฝั่ง Web + approve ฝั่ง backend เสร็จแล้ว**
 
-**งาน Flutter:**
-- หน้า Product Input: URL field + paste, brief, format selector (9:16/1:1/16:9), character selector
+**งาน Web:**
+- หน้า Product Input: URL field + paste, brief, fixed 9:16 indicator, character selector
 - Auto-extract เมื่อวาง/พิมพ์ URL ถูกต้อง — **เสร็จแล้ว (2026-12-19):**
   - `setUrl` ตรวจ URL → debounce 600ms → เรียก `ShopeeClientExtractor` อัตโนมัติ (มี sequence guard กัน race เมื่อผู้ใช้แก้ URL ระหว่าง extract)
   - แสดง spinner "กำลังดึงข้อมูลสินค้า..." ระหว่างโหลด
@@ -152,7 +154,6 @@ Version 1.0 · Based on SPECIFICATION.md v1.3 · Working project name: Affiliate
   - แตะรูปเปิด gallery เต็มจอ: pinch zoom 0.5x–5x, double-tap zoom 2.5x, ปัดเปลี่ยนรูป (ตอน zoom อยู่ การลาก pan รูปแทนการเปลี่ยนหน้า), ปุ่ม ✓ เลือก/ยกเลิก
   - Keyboard ปิดอัตโนมัติเมื่อ URL ถูกต้อง (unfocus เมื่อเริ่ม extract)
   - `productImages` (รูปที่เลือก) ส่งไปกับ `POST /creative-preview` → LLM ใช้ดูสินค้าจริง (cap 3 รูปฝั่ง backend)
-  - เพิ่ม `<uses-permission android:name="android.permission.INTERNET"/>` ใน `AndroidManifest.xml` (debug build ไม่ inject ให้เองเสมอไป)
 - Validation: domain ที่รองรับ, URL format, loading/error states
 - หน้า Creative Preview: concept, audience, character, visual direction, hook/script, storyboard, audio, rationale, planned reference inputs
 - Per-component edit bottom sheet + before/after diff + undo/restore
@@ -183,7 +184,7 @@ Version 1.0 · Based on SPECIFICATION.md v1.3 · Working project name: Affiliate
 - `GET/POST/DELETE /v1/characters`
 - ลบ source photo และ derived asset ได้
 
-**งาน Flutter:**
+**งาน Web:**
 - Upload UI: local preview, image requirements, explicit face consent checkbox
 - คำอธิบาย processing, provider sharing, retention, deletion ก่อน upload
 - Character Library: list, preview, rename, reuse, delete
@@ -209,10 +210,10 @@ Version 1.0 · Based on SPECIFICATION.md v1.3 · Working project name: Affiliate
 - Retry เฉพาะ failed scene; reuse successful outputs
 - Ambiguous timeout → reconcile provider status ก่อน resubmit
 - Final assembly: รวม scene outputs เป็นวิดีโอเดียว (ถ้า provider ไม่ได้ทำต่อเนื่อง)
-- `GET /v1/generation-runs/{id}`, `POST /v1/generation-runs/{id}/scenes/{sceneId}/retry` — **เสร็จแล้ว (in-memory generation service + HTTP endpoints + Flutter Generation Progress ต่อ API จริง)**
+- `GET /v1/generation-runs/{id}`, `POST /v1/generation-runs/{id}/scenes/{sceneId}/retry` — **เสร็จแล้ว (in-memory generation service + HTTP endpoints + Web Generation Progress ต่อ API จริง)**
 - เก็บ output ใน Cloud Storage; metadata ใน Firestore
 
-**งาน Flutter:**
+**งาน Web:**
 - Generation Progress: overall status, per-scene cards, retry failed scene
 - แสดงค่าใช้จ่ายเพิ่มก่อน retry
 - Restore progress หลัง app restart
@@ -223,7 +224,7 @@ Version 1.0 · Based on SPECIFICATION.md v1.3 · Working project name: Affiliate
 - R2V request ใช้ reference inputs ที่มี; ไม่มี T2V fallback; ไม่มี image-generation call
 - Retry scene เดียวไม่ regenerate scene ที่สำเร็จ
 - Duplicate submission/callback ไม่สร้างงานซ้ำ
-- วิดีโอเล่นได้บน iOS/Android
+- วิดีโอเล่นได้บน browser target
 
 ---
 
@@ -239,10 +240,10 @@ Version 1.0 · Based on SPECIFICATION.md v1.3 · Working project name: Affiliate
 - Webhook signature verification + idempotency
 - Reserve → capture → release → refund ใน Firestore transaction
 - Pending payment ไม่สามารถใช้จ่ายได้
-- `GET /v1/wallet`, `GET /v1/wallet/transactions`, `POST /v1/wallet/topups` — **เสร็จแล้ว (in-memory ledger + HTTP endpoints + Flutter Wallet screen ต่อ API จริง)**
+- `GET /v1/wallet`, `GET /v1/wallet/transactions`, `POST /v1/wallet/topups` — **เสร็จแล้ว (in-memory ledger + HTTP endpoints + Web Wallet screen ต่อ API จริง)**
 - Receipts: estimate, actual, ledger references, pricing version
 
-**งาน Flutter:**
+**งาน Web:**
 - Wallet overview: available, reserved, recent transactions
 - Top-up flow: amount, payment method, pending/success/failed states
 - Transaction history + detail/receipt
@@ -319,11 +320,11 @@ P5 Wallet ──> P6 Cost engine ──────────────┘
 | ระดับ | ขอบเขต |
 |---|---|
 | Unit (Go) | pricing, satang conversion, ledger invariants, schema validation, extraction parsing |
-| Unit (Flutter) | widgets, state, form validation, error states |
+| Unit (Web) | pure logic, state, form validation, error states |
 | Integration (Go) | Firestore transactions, webhook idempotency, provider adapter mock, reserve/capture/release |
 | Contract | JSON schema ของ creative plan, provider request/response mapping |
 | E2E | paste link → preview → edit → confirm → generate → result → receipt |
-| Manual/QA | device matrix (iOS/Android, phone/tablet), Thai text, accessibility, payment sandbox |
+| Manual/QA | desktop/mobile browser matrix, Thai text, accessibility, payment sandbox |
 
 **ต้องมีก่อน launch:**
 - Concurrency test: 2 requests แย่งเงินก้อนเดียวกัน

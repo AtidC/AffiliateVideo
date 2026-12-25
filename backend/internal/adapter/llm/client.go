@@ -38,6 +38,8 @@ type CreativeRequest struct {
 	Brief        string
 	Format       string
 	Character    string
+	Feedback     string
+	CurrentPlan  string
 	// ProductImages are publicly accessible image URLs the user selected for
 	// visual analysis. Adapters may ignore them (text-only) or send them as
 	// multimodal image_url parts.

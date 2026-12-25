@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiException } from '../../core/api/client';
 import { validateProductUrl } from '../../core/utils/validators';
-import { generatePreview } from '../creative_preview/creativeRepository';
+import {
+  buildPreviewRequest,
+  generatePreview,
+} from '../creative_preview/creativeRepository';
 import { useCreativePreview } from '../creative_preview/CreativePreviewContext';
 import {
   createShopeeExtensionBridge,
@@ -16,11 +19,11 @@ import {
 } from './shopeeClientExtractor';
 import { filterProductImages } from './imageFilter';
 import { shopeeImageUrl } from './shopeeImage';
+import { shopeeImageHash } from './shopeeImage';
 
 interface ProductInputState {
   url: string;
   brief: string;
-  format: string;
   characterMode: string;
   faceConsent: boolean;
   isSubmitting: boolean;
@@ -33,7 +36,6 @@ interface ProductInputState {
 const initialState: ProductInputState = {
   url: '',
   brief: '',
-  format: '9:16',
   characterMode: 'ai',
   faceConsent: false,
   isSubmitting: false,
@@ -189,20 +191,16 @@ export function ProductInputScreen() {
       const product =
         current.product ?? (await extractShopeeProduct(current.url));
       const projectId = `p-${Date.now()}`;
-      const plan = await generatePreview({
+      const plan = await generatePreview(buildPreviewRequest({
         projectId,
         productTitle: product.title,
-        productFacts:
-          product.description && product.description.length > 0
-            ? [`description: ${product.description}`]
-            : [],
+        productFacts: [],
         unknowns: [],
         brief: current.brief,
-        format: current.format,
         character: current.characterMode === 'ai' ? 'AI-designed character' : '',
         productImages: selectedImages(),
-      });
-      loadPlan(plan);
+      }));
+      loadPlan(plan, selectedImages());
       setState((prev) => ({ ...prev, isSubmitting: false }));
       navigate('/creative');
     } catch (e) {
@@ -247,42 +245,41 @@ export function ProductInputScreen() {
           {product && (
             <div className="product-preview" data-testid="productPreviewCard">
               <div style={{ fontWeight: 600 }}>{product.title}</div>
-              {product.description && product.description.length > 0 && (
-                <div
-                  className="muted small"
-                  style={{
-                    marginTop: 6,
-                    display: '-webkit-box',
-                    WebkitLineClamp: 6,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {product.description}
-                </div>
-              )}
               <div className="small" style={{ marginTop: 10, fontWeight: 600 }}>
-                รูปสินค้า {product.images.length} รูป — แตะเพื่อเลือกรูปที่ใช้ทำวิดีโอ
+                รูปสินค้า {product.images.length} รูป — แตะรูปเพื่อดูเต็มจอ หรือแตะ ✓ เพื่อเลือก
               </div>
               <div className="image-grid">
                 {product.images.map((image, index) => {
                   const selected = state.selectedImageIndexes.has(index);
                   return (
-                    <button
+                    <div
                       key={`${image}-${index}`}
-                      type="button"
                       className={`image-tile${selected ? ' selected' : ''}`}
-                      onClick={() => setGalleryIndex(index)}
                     >
-                      <img
-                        src={shopeeImageUrl(image)}
-                        alt={`product-${index + 1}`}
-                        loading="lazy"
-                      />
-                      <span className="check">
+                      <button
+                        type="button"
+                        className="image-preview-button"
+                        aria-label={`ดูรูปสินค้า ${shopeeImageHash(image)} เต็มจอ`}
+                        onClick={() => setGalleryIndex(index)}
+                      >
+                        <img
+                          src={shopeeImageUrl(image)}
+                          alt={shopeeImageHash(image)}
+                          loading="lazy"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        className="image-select-button"
+                        aria-label={selected ? 'ยกเลิกเลือกรูปนี้' : 'เลือกรูปนี้'}
+                        onClick={() => toggleImage(index)}
+                      >
                         {selected ? '✓' : '○'}
+                      </button>
+                      <span className="image-filename">
+                        {shopeeImageHash(image)}
                       </span>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -304,18 +301,7 @@ export function ProductInputScreen() {
           <p className="field-label" style={{ marginTop: 16 }}>
             รูปแบบวิดีโอ
           </p>
-          <div className="chip-row">
-            {['9:16', '1:1', '16:9'].map((f) => (
-              <button
-                key={f}
-                type="button"
-                className={`chip${state.format === f ? ' selected' : ''}`}
-                onClick={() => setState((prev) => ({ ...prev, format: f }))}
-              >
-                {f}
-              </button>
-            ))}
-          </div>
+          <div className="chip static">9:16 · แนวตั้ง</div>
         </div>
 
         <div className="card">

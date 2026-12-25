@@ -23,6 +23,7 @@ var (
 var editableKinds = map[string]bool{
 	"concept": true, "audience": true, "character": true, "visual": true,
 	"hook": true, "script": true, "audio": true, "cta": true,
+	"video_prompt": true,
 }
 
 // Service owns creative plan revisions and per-component version history.
@@ -98,6 +99,7 @@ func (s *Service) Generate(ctx context.Context, projectID string, req llm.Creati
 	}
 	plan.SchemaVersion = domain.CreativePlanSchemaVersion
 	plan.ProjectID = projectID
+	plan.ProductTitle = req.ProductTitle
 	plan.Revision = 1
 	plan.Status = "draft"
 	plan.CreatedAt = s.now().UTC()
@@ -106,6 +108,9 @@ func (s *Service) Generate(ctx context.Context, projectID string, req llm.Creati
 	}
 	if len(plan.Product.Unknown) == 0 {
 		plan.Product.Unknown = req.Unknowns
+	}
+	if strings.TrimSpace(plan.VideoPrompt) == "" {
+		plan.VideoPrompt = deriveVideoPrompt(plan)
 	}
 	if err := plan.Validate(); err != nil {
 		return domain.CreativePlan{}, fmt.Errorf("%w: %v", llm.ErrInvalidOutput, err)
@@ -126,6 +131,86 @@ func (s *Service) Generate(ctx context.Context, projectID string, req llm.Creati
 		}}
 	}
 	return plan, nil
+}
+
+// Refine creates a new draft revision from the latest plan and user feedback.
+func (s *Service) Refine(ctx context.Context, projectID, feedback string) (domain.CreativePlan, error) {
+	if s.llm == nil {
+		return domain.CreativePlan{}, llm.ErrNotConfigured
+	}
+	if strings.TrimSpace(feedback) == "" {
+		return domain.CreativePlan{}, ErrInvalidEdit
+	}
+	s.mu.Lock()
+	revs, ok := s.plans[projectID]
+	if !ok || len(revs) == 0 {
+		s.mu.Unlock()
+		return domain.CreativePlan{}, ErrNotFound
+	}
+	latest := revs[len(revs)-1]
+	if latest.Status == "approved" {
+		s.mu.Unlock()
+		return domain.CreativePlan{}, ErrInvalidEdit
+	}
+	currentPlan, err := json.Marshal(latest)
+	s.mu.Unlock()
+	if err != nil {
+		return domain.CreativePlan{}, err
+	}
+
+	raw, err := s.llm.GenerateCreativePlan(ctx, llm.CreativeRequest{
+		Feedback:    feedback,
+		CurrentPlan: string(currentPlan),
+	})
+	if err != nil {
+		return domain.CreativePlan{}, err
+	}
+	next, err := parsePlan(raw)
+	if err != nil {
+		return domain.CreativePlan{}, err
+	}
+	next.SchemaVersion = domain.CreativePlanSchemaVersion
+	next.ProjectID = projectID
+	next.ProductTitle = latest.ProductTitle
+	next.Revision = latest.Revision + 1
+	next.Status = "draft"
+	next.CreatedAt = s.now().UTC()
+	if len(next.Product.Facts) == 0 {
+		next.Product.Facts = latest.Product.Facts
+	}
+	if len(next.Product.Unknown) == 0 {
+		next.Product.Unknown = latest.Product.Unknown
+	}
+	if strings.TrimSpace(next.VideoPrompt) == "" {
+		next.VideoPrompt = deriveVideoPrompt(next)
+	}
+	if err := next.Validate(); err != nil {
+		return domain.CreativePlan{}, fmt.Errorf("%w: %v", llm.ErrInvalidOutput, err)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	revs = s.plans[projectID]
+	if len(revs) == 0 || revs[len(revs)-1].Revision != latest.Revision {
+		return domain.CreativePlan{}, ErrVersionConflict
+	}
+	s.plans[projectID] = append(revs, next)
+	for kind, content := range componentContents(next) {
+		versions := s.versions[projectID][kind]
+		currentVersion := 1
+		if len(versions) > 0 {
+			currentVersion = versions[len(versions)-1].Version + 1
+		}
+		s.versions[projectID][kind] = append(versions, domain.CreativeComponent{
+			ID:        projectID + ":" + kind,
+			ProjectID: projectID,
+			Kind:      kind,
+			Version:   currentVersion,
+			Content:   content,
+			UpdatedAt: next.CreatedAt,
+		})
+	}
+	return next, nil
 }
 
 // Plan returns a specific revision (1-based). revision 0 returns the latest.
@@ -194,6 +279,8 @@ func (s *Service) EditComponent(projectID, kind, content string, expectedVersion
 		next.Audio = content
 	case "cta":
 		next.CTA = content
+	case "video_prompt":
+		next.VideoPrompt = content
 	}
 	if err := next.Validate(); err != nil {
 		return domain.CreativePlan{}, domain.CreativeComponent{}, fmt.Errorf("%w: %v", ErrInvalidEdit, err)
@@ -274,13 +361,24 @@ func parsePlan(raw string) (domain.CreativePlan, error) {
 
 func componentContents(p domain.CreativePlan) map[string]string {
 	return map[string]string{
-		"concept":   p.Concept,
-		"audience":  p.Audience,
-		"character": p.Character,
-		"visual":    p.Visual,
-		"hook":      p.Hook,
-		"script":    p.Script,
-		"audio":     p.Audio,
-		"cta":       p.CTA,
+		"concept":      p.Concept,
+		"audience":     p.Audience,
+		"character":    p.Character,
+		"visual":       p.Visual,
+		"hook":         p.Hook,
+		"script":       p.Script,
+		"audio":        p.Audio,
+		"cta":          p.CTA,
+		"video_prompt": p.VideoPrompt,
 	}
+}
+
+func deriveVideoPrompt(p domain.CreativePlan) string {
+	prompts := make([]string, 0, len(p.Scenes))
+	for _, scene := range p.Scenes {
+		if strings.TrimSpace(scene.R2VPrompt) != "" {
+			prompts = append(prompts, scene.R2VPrompt)
+		}
+	}
+	return strings.Join(prompts, "\n\n")
 }

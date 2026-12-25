@@ -1,6 +1,6 @@
 # AffiliateVideo — UI / UX Design Specification
 
-Version 1.3 · Flutter / Material 3 · Phone and tablet first
+Version 1.3 · React / TypeScript / Vite · Responsive Web first
 
 > `prototype/index.html` is an illustrative UX/UI example, not a production app. Its mock data, prices and interactions are not acceptance criteria.
 
@@ -42,7 +42,7 @@ There is no Home/Dashboard, Product Analysis, References or separate Generation 
   - a 4-column grid of all extracted product images. Tapping an image toggles it as an R2V reference input (no auto-selection; the selection starts empty). Selected images get a highlighted border and a check badge.
 - Tapping an image opens a full-screen gallery: pinch zoom (0.5x–5x), double-tap zoom (2.5x), swipe to change image (horizontal drag pans the image instead while zoomed), and a check button to select/deselect the image as a reference.
 - Optional “อยากบอกอะไรกับ AI เพิ่มเติมไหม?” brief.
-- Video format selector: 9:16 (default), 1:1, 16:9.
+- Video format is fixed to 9:16 (vertical). Do not show a format selector in v1.
 - Optional character-face selector:
   - **AI designs the face** (default; no upload required);
   - **Use my face / authorized person's face** (upload + explicit face consent);
@@ -162,15 +162,15 @@ Tablet: two-column Creative Preview where useful (preview left, editable section
 
 Thai-first, English-ready. Format currency as THB. Do not rely on color alone for status. Support scalable text, contrast, screen readers and accessible touch targets.
 
-## 7. Suggested Flutter widgets
+## 7. Suggested Web components
 
-AppScaffold, PrimaryActionBar, ProductUrlInput, ProductFactCard, CreativeConceptCard, EditableComponentCard, CharacterReferenceCard, StoryboardSceneCard, PlannedReferenceInputList, CostBreakdownCard, WalletBalanceCard, TopUpAmountSelector, PaymentMethodSelector, TransactionListTile, SceneGenerationStatusCard, EmptyState, ErrorState and LoadingState.
+AppShell, PrimaryActionBar, ProductUrlInput, ProductFactCard, CreativeConceptCard, EditableComponentCard, CharacterReferenceCard, StoryboardSceneCard, PlannedReferenceInputList, CostBreakdownCard, WalletBalanceCard, TopUpAmountSelector, PaymentMethodSelector, TransactionListTile, SceneGenerationStatusCard, EmptyState, ErrorState and LoadingState.
 
-Keep widgets presentation-focused. Use Riverpod for state and typed domain models. Never place wallet calculations or provider API calls inside UI widgets.
+Keep components presentation-focused. Use typed domain models and repository/state modules. Never place wallet calculations or provider API calls inside UI components.
 
 ## 8. Simplified creation flow — mandatory
 
-The app opens directly on **Product Input**, not a Home/Dashboard. Product Input contains the product URL, optional brief, video format and an optional character-face selector:
+The app opens directly on **Product Input**, not a Home/Dashboard. Product Input contains the product URL, optional brief, a fixed 9:16 format indicator and an optional character-face selector:
 - **AI designs the face** (default; no upload required);
 - **Use my face / authorized person's face** (upload + explicit face consent);
 - **Reuse saved Character**.

@@ -3,7 +3,9 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 
@@ -20,6 +22,8 @@ type Server struct {
 	creative   *creative.Service
 	ledger     wallet.Store
 	generation *generation.Service
+	uploader   video.Uploader
+	logger     *slog.Logger
 }
 
 func New() *Server {
@@ -36,23 +40,46 @@ func NewWithCreative(c *creative.Service) *Server {
 }
 
 func NewWithServices(c *creative.Service, ledger wallet.Store, gen video.Generator, cfg pricing.Config) *Server {
+	return NewWithServicesAndLogger(
+		c,
+		ledger,
+		gen,
+		cfg,
+		slog.New(slog.NewJSONHandler(os.Stdout, nil)),
+	)
+}
+
+func NewWithServicesAndLogger(
+	c *creative.Service,
+	ledger wallet.Store,
+	gen video.Generator,
+	cfg pricing.Config,
+	logger *slog.Logger,
+) *Server {
 	s := &Server{
 		mux:        http.NewServeMux(),
 		creative:   c,
 		ledger:     ledger,
 		generation: generation.NewService(ledger, gen, cfg),
+		logger:     logger,
+	}
+	if u, ok := gen.(video.Uploader); ok {
+		s.uploader = u
 	}
 	s.routes()
 	return s
 }
 
-func (s *Server) Handler() http.Handler { return corsMiddleware(s.mux) }
+func (s *Server) Handler() http.Handler {
+	return requestLoggingMiddleware(corsMiddleware(s.mux), s.logger)
+}
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	s.mux.HandleFunc("POST /v1/projects/{id}/creative-preview", s.handleCreativePreview)
+	s.mux.HandleFunc("POST /v1/projects/{id}/refine", s.handleRefine)
 	s.mux.HandleFunc("GET /v1/projects/{id}/creative-plans/{revision}", s.handleGetPlan)
 	s.mux.HandleFunc("PATCH /v1/projects/{id}/creative-components/{componentId}", s.handleEditComponent)
 	s.mux.HandleFunc("GET /v1/projects/{id}/creative-components", s.handleListComponents)
@@ -63,9 +90,48 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /v1/wallet/topups", s.handleTopup)
 
 	s.mux.HandleFunc("POST /v1/projects/{id}/confirm-and-generate", s.handleConfirmAndGenerate)
+	s.mux.HandleFunc("GET /v1/projects/{id}/estimate", s.handleEstimate)
 	s.mux.HandleFunc("GET /v1/generation-runs/{id}", s.handleGetRun)
 	s.mux.HandleFunc("POST /v1/generation-runs/{id}/poll", s.handlePollRun)
 	s.mux.HandleFunc("POST /v1/generation-runs/{id}/scenes/{sceneId}/retry", s.handleRetryScene)
+	s.mux.HandleFunc("POST /v1/uploads/image", s.handleCreateImageUploadURL)
+}
+
+type createUploadURLRequest struct {
+	ContentType string `json:"contentType"`
+}
+
+// handleCreateImageUploadURL hands out a presigned upload URL so the client
+// can push the file straight to provider storage. The server never stores
+// the image; the client later references the returned publicUrl.
+func (s *Server) handleCreateImageUploadURL(w http.ResponseWriter, r *http.Request) {
+	if s.uploader == nil {
+		writeError(w, http.StatusNotImplemented, "upload_not_supported", "provider นี้ยังไม่รองรับการอัปโหลดรูป")
+		return
+	}
+	var req createUploadURLRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	if strings.TrimSpace(req.ContentType) == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "contentType is required")
+		return
+	}
+	upload, err := s.uploader.CreateUploadURL(r.Context(), req.ContentType)
+	if err != nil {
+		if errors.Is(err, video.ErrNotConfigured) {
+			writeError(w, http.StatusServiceUnavailable, "provider_not_configured", "ยังไม่ได้ตั้งค่า Higgsfield (HF_API_KEY_ID/HF_API_KEY_SECRET)")
+			return
+		}
+		if errors.Is(err, video.ErrUnsupported) || errors.Is(err, video.ErrUploadUnsupported) {
+			writeError(w, http.StatusBadRequest, "unsupported_content_type", "ชนิดไฟล์นี้ยังไม่รองรับ")
+			return
+		}
+		writeError(w, http.StatusBadGateway, "provider_error", "ขอ upload URL จาก provider ไม่สำเร็จ")
+		return
+	}
+	writeJSON(w, http.StatusOK, upload)
 }
 
 type creativePreviewRequest struct {
@@ -85,6 +151,7 @@ func (s *Server) handleCreativePreview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
 	}
+
 	if strings.TrimSpace(req.ProductTitle) == "" {
 		writeError(w, http.StatusBadRequest, "invalid_request", "productTitle is required")
 		return
@@ -103,6 +170,28 @@ func (s *Server) handleCreativePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, plan)
+}
+
+type refineRequest struct {
+	Feedback string `json:"feedback"`
+}
+
+func (s *Server) handleRefine(w http.ResponseWriter, r *http.Request) {
+	var req refineRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	if strings.TrimSpace(req.Feedback) == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "feedback is required")
+		return
+	}
+	plan, err := s.creative.Refine(r.Context(), r.PathValue("id"), req.Feedback)
+	if err != nil {
+		writeCreativeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, plan)
 }
 
 func (s *Server) handleGetPlan(w http.ResponseWriter, r *http.Request) {

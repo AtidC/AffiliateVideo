@@ -8,6 +8,7 @@ type CreativePlan struct {
 	SchemaVersion string            `json:"schemaVersion"`
 	ProjectID     string            `json:"projectId"`
 	Revision      int               `json:"revision"`
+	ProductTitle  string            `json:"productTitle"`
 	Product       ProductFacts      `json:"product"`
 	Audience      string            `json:"audience"`
 	Concept       string            `json:"concept"`
@@ -18,6 +19,7 @@ type CreativePlan struct {
 	Audio         string            `json:"audio"`
 	CTA           string            `json:"cta"`
 	Rationale     string            `json:"rationale"`
+	VideoPrompt   string            `json:"videoPrompt"`
 	Scenes        []StoryboardScene `json:"scenes"`
 	Status        string            `json:"status"` // draft, approved
 	CreatedAt     time.Time         `json:"createdAt"`

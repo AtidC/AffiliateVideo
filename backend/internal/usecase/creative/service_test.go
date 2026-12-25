@@ -33,6 +33,7 @@ const validPlanJSON = `{
   "audio": "acoustic",
   "cta": "see details",
   "rationale": "routine fits the product",
+  "videoPrompt": "produce a physically plausible 9:16 product reel",
   "scenes": [{
     "sceneId": "scene-01",
     "durationSeconds": 5,
@@ -76,6 +77,21 @@ func TestGeneratePropagatesNotConfigured(t *testing.T) {
 	s := NewService(llm.NewOpenAICompatClient("", "", ""))
 	if _, err := s.Generate(context.Background(), "p1", llm.CreativeRequest{}); !errors.Is(err, llm.ErrNotConfigured) {
 		t.Fatalf("err = %v, want ErrNotConfigured", err)
+	}
+
+}
+
+func TestRefineCreatesNewDraftRevision(t *testing.T) {
+	s := newTestService()
+	if _, err := s.Generate(context.Background(), "p1", llm.CreativeRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	refined, err := s.Refine(context.Background(), "p1", "keep the product stationary")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refined.Revision != 2 || refined.Status != "draft" {
+		t.Fatalf("refined = %+v", refined)
 	}
 }
 

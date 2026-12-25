@@ -73,6 +73,22 @@ func NewService(ledger wallet.Store, generator video.Generator, cfg pricing.Conf
 	}
 }
 
+// Estimate returns the backend-authoritative cost for a requested duration
+// and resolution. It does not reserve funds.
+func (s *Service) Estimate(durationSeconds int, resolution string) (domain.Satang, error) {
+	if durationSeconds < 2 || durationSeconds > 45 {
+		return 0, fmt.Errorf("%w: duration %d out of range 2-45", ErrInvalidState, durationSeconds)
+	}
+	if resolution != "480p" && resolution != "720p" {
+		return 0, fmt.Errorf("%w: resolution %s is not supported", ErrInvalidState, resolution)
+	}
+	estimate := domain.Satang(s.pricing.EstimateTHBForResolution(durationSeconds, resolution))
+	if estimate <= 0 {
+		return 0, fmt.Errorf("%w: estimate must be positive", ErrInvalidState)
+	}
+	return estimate, nil
+}
+
 // ConfirmAndGenerate validates the estimate, atomically reserves funds, and
 // creates a generation run with one independent scene job per storyboard
 // scene. Repeating the same idempotency key returns the existing run.
@@ -85,14 +101,17 @@ func (s *Service) ConfirmAndGenerate(ctx context.Context, req ConfirmRequest) (d
 	}
 	totalSeconds := 0
 	for _, sc := range req.Scenes {
-		if sc.DurationSeconds < 2 || sc.DurationSeconds > 30 {
-			return domain.GenerationRun{}, fmt.Errorf("%w: scene %s duration %d out of range 2-30", ErrInvalidState, sc.SceneID, sc.DurationSeconds)
+		if sc.DurationSeconds < 2 || sc.DurationSeconds > 45 {
+			return domain.GenerationRun{}, fmt.Errorf("%w: scene %s duration %d out of range 2-45", ErrInvalidState, sc.SceneID, sc.DurationSeconds)
 		}
 		totalSeconds += sc.DurationSeconds
 	}
-	estimate := domain.Satang(s.pricing.EstimateTHB(totalSeconds))
-	if estimate <= 0 {
-		return domain.GenerationRun{}, fmt.Errorf("%w: estimate must be positive", ErrInvalidState)
+	if req.Resolution != "480p" && req.Resolution != "720p" {
+		return domain.GenerationRun{}, fmt.Errorf("%w: resolution %s is not supported", ErrInvalidState, req.Resolution)
+	}
+	estimate, err := s.Estimate(totalSeconds, req.Resolution)
+	if err != nil {
+		return domain.GenerationRun{}, err
 	}
 
 	s.mu.Lock()
@@ -275,7 +294,7 @@ func (s *Service) RetryScene(ctx context.Context, runID, sceneID string) (domain
 		s.mu.Unlock()
 		return domain.GenerationRun{}, fmt.Errorf("%w: only failed scenes can be retried", ErrInvalidState)
 	}
-	extra := domain.Satang(s.pricing.EstimateTHB(sc.DurationSec))
+	extra := domain.Satang(s.pricing.EstimateTHBForResolution(sc.DurationSec, state.req.Resolution))
 	owner := state.run.OwnerID
 	s.mu.Unlock()
 
@@ -346,7 +365,7 @@ func (s *Service) refreshRunStatus(ctx context.Context, runID string) {
 	totalActual := domain.Satang(0)
 	for _, sc := range state.scenes {
 		if sc.Status == domain.SceneSucceeded {
-			totalActual += domain.Satang(s.pricing.EstimateTHB(sc.DurationSec))
+			totalActual += domain.Satang(s.pricing.EstimateTHBForResolution(sc.DurationSec, state.req.Resolution))
 		}
 	}
 	deltaActual := totalActual - state.reconciledActual

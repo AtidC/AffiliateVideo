@@ -20,3 +20,7 @@ func (StubGenerator) Submit(ctx context.Context, req SceneRequest) (*Job, error)
 func (StubGenerator) Poll(ctx context.Context, id string) (*Job, error) {
 	return &Job{ProviderJobID: id, Status: "succeeded", OutputURL: "stub://output.mp4", UpdatedAt: time.Now()}, nil
 }
+
+func (StubGenerator) CreateUploadURL(ctx context.Context, contentType string) (*UploadURLs, error) {
+	return nil, ErrUploadUnsupported
+}

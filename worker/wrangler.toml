@@ -7,15 +7,23 @@ compatibility_date = "2026-12-01"
 # STATE_DB = app state (wallet, creative plans, generation runs).
 [[d1_databases]]
 binding = "DB"
-database_name = "affiliate-video-shopee-data"
-database_id = "9e904b63-cf32-47d2-830c-c9c018eb03c6"
+database_name = "affiliate-video"
+database_id = "331e5dbf-cc87-4d76-a830-7da6d4c58b42"
 
 [[d1_databases]]
 binding = "STATE_DB"
-database_name = "affiliate-video-app-data"
-database_id = "5b847f7f-ce04-4b3a-b368-f4e3dd7a9ed1"
+database_name = "affiliate-video"
+database_id = "331e5dbf-cc87-4d76-a830-7da6d4c58b42"
 
 [vars]
 # Shared secret required in the X-Lookup-Token header from the Go backend.
 # Set the real value with: npx wrangler secret put LOOKUP_TOKEN
 LOOKUP_TOKEN = ""
+# Provider API keys for the Go backend (LLM + video). Set with:
+#   npx wrangler secret put LLM_API_KEY
+#   npx wrangler secret put HF_API_KEY_ID
+#   npx wrangler secret put HF_API_KEY_SECRET
+# Optional LLM tuning vars (plain vars are fine, they are not secrets):
+#   LLM_BASE_URL, LLM_MODEL, LLM_JSON_MODE, LLM_REASONING_EFFORT,
+#   LLM_MAX_COMPLETION_TOKENS, LLM_FREQUENCY_PENALTY, LLM_PRESENCE_PENALTY,
+#   LLM_TEMPERATURE

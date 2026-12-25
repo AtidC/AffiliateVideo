@@ -39,6 +39,9 @@ func (p CreativePlan) Validate() error {
 	if p.Status != "draft" && p.Status != "approved" {
 		return fmt.Errorf("status must be draft or approved, got %q", p.Status)
 	}
+	if strings.TrimSpace(p.VideoPrompt) == "" {
+		return errors.New("videoPrompt is required")
+	}
 	if len(p.Scenes) == 0 {
 		return errors.New("at least one scene is required")
 	}
@@ -51,8 +54,8 @@ func (p CreativePlan) Validate() error {
 			return fmt.Errorf("duplicate sceneId %q", s.SceneID)
 		}
 		seen[s.SceneID] = true
-		if s.DurationSeconds < 2 || s.DurationSeconds > 30 {
-			return fmt.Errorf("%s durationSeconds must be 2-30", s.SceneID)
+		if s.DurationSeconds < 2 || s.DurationSeconds > 45 {
+			return fmt.Errorf("%s durationSeconds must be 2-45", s.SceneID)
 		}
 		for name, value := range map[string]string{
 			"purpose":      s.Purpose,

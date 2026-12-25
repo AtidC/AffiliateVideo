@@ -33,6 +33,7 @@ const planJSON = `{
   "audio": "acoustic",
   "cta": "see details",
   "rationale": "routine fits the product",
+  "videoPrompt": "produce a physically plausible 9:16 product reel",
   "scenes": [{
     "sceneId": "scene-01",
     "durationSeconds": 5,
@@ -63,6 +64,29 @@ func doJSON(t *testing.T, h http.Handler, method, path string, body any) *httpte
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec
+}
+
+func TestRefineEndpointCreatesDraft(t *testing.T) {
+	h := newCreativeServer().Handler()
+	rec := doJSON(t, h, http.MethodPost, "/v1/projects/p1/creative-preview", map[string]any{
+		"productTitle": "Serum",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("preview status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodPost, "/v1/projects/p1/refine", map[string]any{
+		"feedback": "keep the product stationary",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("refine status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var plan map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if plan["revision"] != float64(2) || plan["status"] != "draft" {
+		t.Fatalf("plan = %+v", plan)
+	}
 }
 
 func TestCreativePreviewAndEditFlow(t *testing.T) {

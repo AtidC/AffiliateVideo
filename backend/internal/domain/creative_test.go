@@ -23,6 +23,7 @@ func validPlan() CreativePlan {
 		Audio:         "acoustic",
 		CTA:           "see details",
 		Rationale:     "routine fits the product",
+		VideoPrompt:   "produce a physically plausible 9:16 product reel",
 		Scenes: []StoryboardScene{{
 			SceneID:         "scene-01",
 			DurationSeconds: 5,
@@ -49,10 +50,11 @@ func TestCreativePlanValidationErrors(t *testing.T) {
 		"wrong schema version": func(p *CreativePlan) { p.SchemaVersion = "1.3" },
 		"missing project":      func(p *CreativePlan) { p.ProjectID = "" },
 		"missing concept":      func(p *CreativePlan) { p.Concept = "" },
+		"missing video prompt": func(p *CreativePlan) { p.VideoPrompt = "" },
 		"no scenes":            func(p *CreativePlan) { p.Scenes = nil },
 		"bad scene id":         func(p *CreativePlan) { p.Scenes[0].SceneID = "scene-1" },
 		"duration too short":   func(p *CreativePlan) { p.Scenes[0].DurationSeconds = 1 },
-		"duration too long":    func(p *CreativePlan) { p.Scenes[0].DurationSeconds = 31 },
+		"duration too long":    func(p *CreativePlan) { p.Scenes[0].DurationSeconds = 46 },
 		"missing r2v prompt":   func(p *CreativePlan) { p.Scenes[0].R2VPrompt = "" },
 		"bad status":           func(p *CreativePlan) { p.Status = "published" },
 	}

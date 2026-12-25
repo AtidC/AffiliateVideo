@@ -16,3 +16,18 @@ func TestEstimateTHB(t *testing.T) {
 		t.Fatalf("got %d want 0", got)
 	}
 }
+
+func TestEstimateTHBForResolution(t *testing.T) {
+	c := Config{
+		Version:          "test",
+		THBPerSecond:     700,
+		THBPerSecond480p: 500,
+		THBPerSecond720p: 900,
+	}
+	if got := c.EstimateTHBForResolution(10, "480p"); got != 5000 {
+		t.Fatalf("480p got %d want 5000", got)
+	}
+	if got := c.EstimateTHBForResolution(10, "720p"); got != 9000 {
+		t.Fatalf("720p got %d want 9000", got)
+	}
+}

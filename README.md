@@ -18,7 +18,7 @@ AI Affiliate Creative Studio — mobile-first app that turns a product URL into 
 - Asset library stores only uploaded Character assets.
 - No analytics, retention measurement or conversion measurement in v1.
 - The app's job ends at delivering the video. How the user uses the video afterward is outside the app.
-- Mobile and tablet are primary. Prefer serverless/low-maintenance infrastructure.
+- Responsive Web is the primary v1 target. Android/Flutter is a later port.
 
 ## Documentation
 
@@ -35,7 +35,7 @@ AI Affiliate Creative Studio — mobile-first app that turns a product URL into 
 
 ## Proposed stack
 
-Flutter + Material 3 + Riverpod; Go backend on Cloud Run/Cloud Functions; Firebase Auth, Firestore and Cloud Storage. Provider adapters should isolate LLM, product extraction, R2V video generation and payment gateways.
+React + TypeScript + Vite Web client with Chrome Extension extraction; Go backend on Cloud Run/Cloud Functions; Firebase Auth, Firestore and Cloud Storage. Flutter + Material 3 remains the later Android port. Provider adapters should isolate LLM, product extraction, R2V video generation and payment gateways.
 
 ## Status
 

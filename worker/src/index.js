@@ -68,6 +68,7 @@ export async function handleLookup(request, env) {
 }
 
 import { handleState } from './state.js';
+import { handleProviderConfig } from './provider_config.js';
 
 export default {
   async fetch(request, env) {
@@ -77,6 +78,9 @@ export default {
     }
     if (url.pathname.startsWith('/state/')) {
       return handleState(request, env);
+    }
+    if (url.pathname === '/provider-config') {
+      return handleProviderConfig(request, env);
     }
     if (url.pathname === '/healthz') {
       return json(200, { status: 'ok' });

@@ -6,6 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/AtidC/AffiliateVideo/backend/internal/adapter/video"
+	"github.com/AtidC/AffiliateVideo/backend/internal/pricing"
+	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/creative"
+	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/wallet"
 )
 
 func doJSONWithUser(t *testing.T, h http.Handler, method, path, userID string, body any) *httptest.ResponseRecorder {
@@ -59,6 +64,28 @@ func TestWalletEndpoints(t *testing.T) {
 	}
 }
 
+func TestEstimateEndpoint(t *testing.T) {
+	h := NewWithServices(
+		creative.NewService(stubLLM{raw: planJSON}),
+		wallet.NewLedger(),
+		video.StubGenerator{},
+		pricing.Config{Version: "test", THBPerSecond: 700},
+	).Handler()
+	rec := doJSON(t, h, http.MethodGet, "/v1/projects/p1/estimate?durationSeconds=45&resolution=720p", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("estimate status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var response struct {
+		EstimateSatang int64 `json:"estimateSatang"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.EstimateSatang != 31500 {
+		t.Fatalf("estimate = %d want 31500", response.EstimateSatang)
+	}
+}
+
 func TestConfirmAndGenerateFlow(t *testing.T) {
 	s := newCreativeServer()
 	h := s.Handler()
@@ -67,6 +94,7 @@ func TestConfirmAndGenerateFlow(t *testing.T) {
 	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/wallet/topups", "u1", map[string]any{"amountSatang": 50000, "idempotencyKey": "k1"}); rec.Code != http.StatusCreated {
 		t.Fatalf("topup status = %d", rec.Code)
 	}
+
 	// Create plan.
 	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/creative-preview", "u1", map[string]any{"productTitle": "Serum"}); rec.Code != http.StatusCreated {
 		t.Fatalf("preview status = %d", rec.Code)
@@ -76,7 +104,7 @@ func TestConfirmAndGenerateFlow(t *testing.T) {
 		"planRevision":   1,
 		"idempotencyKey": "confirm-1",
 		"aspectRatio":    "9:16",
-		"resolution":     "1080p",
+		"resolution":     "720p",
 		"references":     []map[string]string{{"type": "product_image", "url": "https://img.example.com/p.jpg"}},
 	}
 	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/confirm-and-generate", "u1", confirmBody); rec.Code != http.StatusUnprocessableEntity {
