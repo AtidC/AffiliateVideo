@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/AtidC/AffiliateVideo/backend/internal/platform/logger"
 )
 
 const (
@@ -255,15 +257,49 @@ func (c *OpenAICompatClient) GenerateCreativePlan(ctx context.Context, req Creat
 	}
 	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
 	httpReq.Header.Set("Content-Type", "application/json")
-	resp, err := c.client().Do(httpReq)
-	if err != nil {
-		return "", err
+	return c.doChat(ctx, httpReq, body)
+}
+
+// doChat performs the request and logs one io.call line with timing and
+// payloads. The Authorization header is never logged.
+func (c *OpenAICompatClient) doChat(ctx context.Context, httpReq *http.Request, body []byte) (string, error) {
+	startedAt := time.Now()
+	resp, callErr := c.client().Do(httpReq)
+	elapsedMs := time.Since(startedAt).Milliseconds()
+	if callErr != nil {
+		logger.LogIO(ctx, logger.IOEvent{
+			Target:    "llm",
+			Method:    httpReq.Method,
+			URL:       httpReq.URL.String(),
+			ElapsedMs: elapsedMs,
+			Input:     body,
+			Err:       callErr,
+		})
+		return "", callErr
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
+		logger.LogIO(ctx, logger.IOEvent{
+			Target:    "llm",
+			Method:    httpReq.Method,
+			URL:       httpReq.URL.String(),
+			Status:    resp.StatusCode,
+			ElapsedMs: elapsedMs,
+			Input:     body,
+			Err:       err,
+		})
 		return "", err
 	}
+	logger.LogIO(ctx, logger.IOEvent{
+		Target:    "llm",
+		Method:    httpReq.Method,
+		URL:       httpReq.URL.String(),
+		Status:    resp.StatusCode,
+		ElapsedMs: elapsedMs,
+		Input:     body,
+		Output:    raw,
+	})
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("llm: http %d: %s", resp.StatusCode, errorMessage(raw))
 	}
@@ -285,4 +321,44 @@ func (c *OpenAICompatClient) GenerateCreativePlan(ctx context.Context, req Creat
 		return "", ErrInvalidOutput
 	}
 	return content, nil
+}
+
+// CheckPromptQA runs the Layer 2 Critic QA over a video prompt and returns
+// the raw JSON report text (parsed by the creative service).
+func (c *OpenAICompatClient) CheckPromptQA(ctx context.Context, req QACheckRequest) (string, error) {
+	if !c.configured() {
+		return "", ErrNotConfigured
+	}
+	payload := chatRequest{
+		Model: c.model(),
+		Messages: []chatMessage{
+			{Role: "system", Content: qaSystemPrompt},
+			{Role: "user", Content: buildQAUserPrompt(req)},
+		},
+		Stream: false,
+	}
+	if c.ReasoningEffort != "" {
+		payload.ReasoningEffort = c.ReasoningEffort
+	}
+	if c.MaxCompletionTokens > 0 {
+		payload.MaxCompletionTokens = c.MaxCompletionTokens
+	}
+	payload.FrequencyPenalty = c.FrequencyPenalty
+	payload.PresencePenalty = c.PresencePenalty
+	payload.Temperature = c.Temperature
+	if c.JSONMode {
+		payload.ResponseFormat = &responseFormat{Type: "json_object"}
+	}
+
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL()+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
+	httpReq.Header.Set("Content-Type", "application/json")
+	return c.doChat(ctx, httpReq, body)
 }

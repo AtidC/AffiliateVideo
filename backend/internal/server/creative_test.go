@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/AtidC/AffiliateVideo/backend/internal/adapter/llm"
@@ -173,5 +174,129 @@ func TestCreativePreviewRequiresTitle(t *testing.T) {
 	rec := doJSON(t, s.Handler(), http.MethodPost, "/v1/projects/p1/creative-preview", map[string]any{})
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d", rec.Code)
+	}
+}
+
+func TestGetPlanLatestAndZero(t *testing.T) {
+	s := newCreativeServer()
+	h := s.Handler()
+
+	if rec := doJSON(t, h, http.MethodPost, "/v1/projects/p1/creative-preview", map[string]any{
+		"productTitle": "Serum",
+	}); rec.Code != http.StatusCreated {
+		t.Fatalf("preview status = %d", rec.Code)
+	}
+	if _, _, err := s.creative.EditComponent("p1", "concept", "second revision", 1); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{"/v1/projects/p1/creative-plans/latest", "/v1/projects/p1/creative-plans/0"} {
+		rec := doJSON(t, h, http.MethodGet, path, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d body=%s", path, rec.Code, rec.Body.String())
+		}
+		var plan struct {
+			Revision int    `json:"revision"`
+			Concept  string `json:"concept"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &plan); err != nil {
+			t.Fatal(err)
+		}
+		if plan.Revision != 2 || plan.Concept != "second revision" {
+			t.Fatalf("%s plan = %+v", path, plan)
+		}
+	}
+}
+
+type qaStubLLM struct {
+	stubLLM
+	calls int
+}
+
+func (q *qaStubLLM) CheckPromptQA(ctx context.Context, req llm.QACheckRequest) (string, error) {
+	q.calls++
+	return `{"status":"warning","summary":"ตรวจพบความเสี่ยง","issues":[{"severity":"warning","category":"physics","message":"ของลอย"}]}`, nil
+}
+
+func TestQACheckEndpointCaches(t *testing.T) {
+	client := &qaStubLLM{stubLLM: stubLLM{raw: planJSON}}
+	s := NewWithCreative(creative.NewService(client))
+	h := s.Handler()
+
+	if rec := doJSON(t, h, http.MethodPost, "/v1/projects/p1/creative-preview", map[string]any{
+		"productTitle": "Serum",
+	}); rec.Code != http.StatusCreated {
+		t.Fatalf("preview status = %d", rec.Code)
+	}
+
+	rec := doJSON(t, h, http.MethodPost, "/v1/projects/p1/qa-check", map[string]any{})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("qa-check status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var report struct {
+		ProjectID string `json:"projectId"`
+		Revision  int    `json:"revision"`
+		Status    string `json:"status"`
+		Cached    bool   `json:"cached"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.ProjectID != "p1" || report.Revision != 1 || report.Status != "warning" || report.Cached {
+		t.Fatalf("report = %+v", report)
+	}
+	if client.calls != 1 {
+		t.Fatalf("llm calls = %d, want 1", client.calls)
+	}
+
+	// Second call is served from cache.
+	rec = doJSON(t, h, http.MethodPost, "/v1/projects/p1/qa-check", map[string]any{})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("qa-check second status = %d", rec.Code)
+	}
+	var cached struct {
+		Cached bool `json:"cached"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &cached)
+	if !cached.Cached {
+		t.Fatal("second qa-check should be cached")
+	}
+	if client.calls != 1 {
+		t.Fatalf("llm calls after cache = %d, want 1", client.calls)
+	}
+}
+
+func TestQACheckNotSupportedReturns501(t *testing.T) {
+	// stubLLM does not implement llm.QAChecker.
+	s := newCreativeServer()
+	h := s.Handler()
+	if rec := doJSON(t, h, http.MethodPost, "/v1/projects/p1/creative-preview", map[string]any{
+		"productTitle": "Serum",
+	}); rec.Code != http.StatusCreated {
+		t.Fatalf("preview status = %d", rec.Code)
+	}
+	rec := doJSON(t, h, http.MethodPost, "/v1/projects/p1/qa-check", map[string]any{})
+	if rec.Code != http.StatusNotImplemented {
+		t.Fatalf("qa-check status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if body.Error.Code != "qa_not_supported" {
+		t.Fatalf("error code = %q, want qa_not_supported", body.Error.Code)
+	}
+}
+
+func TestQACheckInvalidBodyReturns400(t *testing.T) {
+	client := &qaStubLLM{stubLLM: stubLLM{raw: planJSON}}
+	s := NewWithCreative(creative.NewService(client))
+	req := httptest.NewRequest(http.MethodPost, "/v1/projects/p1/qa-check", strings.NewReader("{invalid"))
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid body status = %d body=%s", rec.Code, rec.Body.String())
 	}
 }

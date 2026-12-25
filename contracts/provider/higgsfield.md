@@ -21,6 +21,16 @@ Verified from https://docs.higgsfield.ai/docs on 2026-12-25.
 
 Default v1 model: `alibaba/happy-wan/reference-to-video`.
 
+Official references:
+- Higgsfield Happy Wan R2V API: https://docs.higgsfield.ai/docs/models/happy-wan/reference-to-video
+- Alibaba Cloud Model Studio Prompt Guide: https://www.alibabacloud.com/help/en/model-studio/happywan-video-generation-prompt-guide
+
+**App-level `image_urls` quota (enforced by Web + Go Backend):**
+- API maximum: `50` `image_urls` per request.
+- **Product Reference Images:** mandatory **min `1`**, **max `49`** (enforced to reserve 1 slot).
+- **Character Sheet Reference Image:** **`0–1`** (1 slot reserved).
+- Total submitted `image_urls`: **`1–50`**.
+
 ## Request body (Happy Wan R2V)
 ```json
 {

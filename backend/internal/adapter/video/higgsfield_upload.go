@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 )
@@ -64,12 +63,7 @@ func (g *HiggsfieldGenerator) CreateUploadURL(ctx context.Context, contentType s
 	}
 	httpReq.Header.Set("Authorization", g.authHeader())
 	httpReq.Header.Set("Content-Type", "application/json")
-	resp, err := g.client().Do(httpReq)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	resp, raw, err := g.doCall(ctx, httpReq, body)
 	if err != nil {
 		return nil, err
 	}

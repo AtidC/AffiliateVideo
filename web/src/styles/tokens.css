@@ -1,0 +1,75 @@
+/* Warm Editorial Studio design tokens (docs/02-ux-ui-spec.md §2). */
+
+/* Fluid root scale: matches mockup readability and smoothly resizes across
+   mobile (15px) → tablet (15.9px) → desktop 1440px (17.6px) → wide (20px). */
+html {
+  font-size: clamp(15px, 14px + 0.25vw, 20px);
+}
+
+:root {
+  /* Fluid typography scale (rem-based, tracks viewport width cleanly) */
+  --text-2xs: 0.75rem;
+  --text-xs: 0.82rem;
+  --text-sm: 0.9rem;
+  --text-base: 0.98rem;
+  --text-md: 1.08rem;
+  --text-lg: 1.22rem;
+  --text-xl: 1.38rem;
+
+  /* Colors */
+  --color-bg: #F6F5F0;
+  --color-surface: #FFFFFF;
+  --color-surface-subtle: #F0F4EC;
+  --color-primary: #245734;
+  --color-primary-hover: #1B4328;
+  --color-primary-soft: #E7F2EA;
+  --color-text: #18221B;
+  --color-text-secondary: #526056;
+  --color-border: #DCE2DA;
+  --color-success: #1F7A45;
+  --color-warning: #B26A00;
+  --color-warning-soft: #FFF6E5;
+  --color-danger: #B3261E;
+  --color-danger-soft: #FDECEC;
+
+  /* Spacing scale (4px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+
+  /* Elevation */
+  --shadow-card: 0 1px 3px rgba(24, 34, 27, 0.06), 0 1px 2px rgba(24, 34, 27, 0.04);
+  --shadow-sheet: 0 12px 32px rgba(24, 34, 27, 0.16);
+
+  /* Layout */
+  --sidebar-w: 15rem;
+  --bottom-nav-h: 4rem;
+  --touch-min: 2.65rem;
+
+  /* Alias legacy variables so screens that are not refactored yet
+     (CreativePreviewScreen, WalletScreen, ProductInputScreen) pick up the
+     new theme automatically without breaking. */
+  --primary: var(--color-primary);
+  --primary-soft: var(--color-primary-soft);
+  --background: var(--color-bg);
+  --surface: var(--color-surface);
+  --text: var(--color-text);
+  --muted: var(--color-text-secondary);
+  --border: var(--color-border);
+  --warning: var(--color-warning);
+  --danger: var(--color-danger);
+  --shadow: var(--shadow-card);
+  --radius: var(--radius-lg);
+}

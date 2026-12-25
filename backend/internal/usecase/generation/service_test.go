@@ -3,6 +3,8 @@ package generation
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -131,6 +133,63 @@ func TestEstimateSupports480p720pAnd45Seconds(t *testing.T) {
 		if got != tc.want {
 			t.Fatalf("%s estimate = %d want %d", tc.resolution, got, tc.want)
 		}
+	}
+}
+
+func TestConfirmResolutionHandling(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		resolution string
+		wantErr    error
+	}{
+		{name: "empty defaults to 720p", resolution: "", wantErr: nil},
+		{name: "480p accepted", resolution: "480p", wantErr: nil},
+		{name: "720p accepted", resolution: "720p", wantErr: nil},
+		{name: "1080p rejected", resolution: "1080p", wantErr: ErrInvalidState},
+		{name: "invalid rejected", resolution: "invalid", wantErr: ErrInvalidState},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ledger := fundedLedger(t)
+			var submitted video.SceneRequest
+			gen := &scriptedGenerator{
+				submitFn: func(req video.SceneRequest) (*video.Job, error) {
+					submitted = req
+					return &video.Job{ProviderJobID: "job", Status: "succeeded", OutputURL: "https://cdn/x.mp4"}, nil
+				},
+			}
+			svc := NewService(ledger, gen, testPricing())
+			run, err := svc.ConfirmAndGenerate(context.Background(), ConfirmRequest{
+				ProjectID: "p1", OwnerID: "u1", PlanRevision: 1,
+				Scenes: testScenes(), References: testRefs(), AspectRatio: "9:16",
+				Resolution: tc.resolution, IdempotencyKey: "confirm-resolution",
+			})
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("err = %v, want %v", err, tc.wantErr)
+				}
+				if w := mustWallet(t, ledger, "u1"); w.Available != 50000 || w.Reserved != 0 {
+					t.Fatalf("wallet after rejection = %+v", w)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantSubmitted := tc.resolution
+			if wantSubmitted == "" {
+				wantSubmitted = "720p"
+			}
+			if submitted.Resolution != wantSubmitted {
+				t.Fatalf("submitted resolution = %q, want %q", submitted.Resolution, wantSubmitted)
+			}
+			// 15s at 700 satang/s = 10500 satang regardless of 480p/720p.
+			if run.Estimate != 10500 || run.Actual != 10500 {
+				t.Fatalf("estimate=%d actual=%d", run.Estimate, run.Actual)
+			}
+			if w := mustWallet(t, ledger, "u1"); w.Available != 39500 || w.Reserved != 0 {
+				t.Fatalf("wallet = %+v", w)
+			}
+		})
 	}
 }
 
@@ -278,5 +337,200 @@ func TestPollUpdatesProcessingScenes(t *testing.T) {
 	}
 	if w := mustWallet(t, ledger, "u1"); w.Available != 39500 || w.Reserved != 0 {
 		t.Fatalf("wallet = %+v", w)
+	}
+}
+
+func TestConfirmReferenceQuota(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		refs      []video.ReferenceInput
+		wantErr   bool
+	}{
+		{name: "zero product images rejected", refs: []video.ReferenceInput{}, wantErr: true},
+		{name: "one product image allowed", refs: testRefs(), wantErr: false},
+		{name: "fifty product images rejected", refs: productRefs(50), wantErr: true},
+		{name: "two character images rejected", refs: append(testRefs(), video.ReferenceInput{Type: "character_image", URL: "https://img.example.com/c1.jpg"}, video.ReferenceInput{Type: "character_image", URL: "https://img.example.com/c2.jpg"}), wantErr: true},
+		{name: "forty nine product plus one character allowed", refs: append(productRefs(49), video.ReferenceInput{Type: "character_image", URL: "https://img.example.com/c.jpg"}), wantErr: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ledger := fundedLedger(t)
+			gen := &scriptedGenerator{
+				submitFn: func(req video.SceneRequest) (*video.Job, error) {
+					return &video.Job{ProviderJobID: "job", Status: "succeeded", OutputURL: "https://cdn/x.mp4"}, nil
+				},
+			}
+			svc := NewService(ledger, gen, testPricing())
+			run, err := svc.ConfirmAndGenerate(context.Background(), ConfirmRequest{
+				ProjectID: "p1", OwnerID: "u1", PlanRevision: 1,
+				Scenes: testScenes(), References: tc.refs, Resolution: "720p",
+				IdempotencyKey: "quota-" + tc.name,
+			})
+			if tc.wantErr {
+				if !errors.Is(err, ErrInvalidState) {
+					t.Fatalf("err = %v, want ErrInvalidState", err)
+				}
+				if w := mustWallet(t, ledger, "u1"); w.Available != 50000 || w.Reserved != 0 {
+					t.Fatalf("wallet after rejection = %+v", w)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if run.ID == "" {
+				t.Fatal("run id is empty")
+			}
+		})
+	}
+}
+
+func productRefs(n int) []video.ReferenceInput {
+	refs := make([]video.ReferenceInput, 0, n)
+	for i := 0; i < n; i++ {
+		refs = append(refs, video.ReferenceInput{Type: "product_image", URL: fmt.Sprintf("https://img.example.com/p%d.jpg", i)})
+	}
+	return refs
+}
+
+func TestRunIDCollisionResistant(t *testing.T) {
+	ledger := fundedLedger(t)
+	gen := &scriptedGenerator{
+		submitFn: func(req video.SceneRequest) (*video.Job, error) {
+			return &video.Job{ProviderJobID: "job", Status: "succeeded", OutputURL: "https://cdn/x.mp4"}, nil
+		},
+	}
+	svc := NewService(ledger, gen, testPricing())
+	first, err := svc.ConfirmAndGenerate(context.Background(), ConfirmRequest{
+		ProjectID: "p1", OwnerID: "u1", Scenes: testScenes(), References: testRefs(), IdempotencyKey: "id-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := svc.ConfirmAndGenerate(context.Background(), ConfirmRequest{
+		ProjectID: "p1", OwnerID: "u1", Scenes: testScenes(), References: testRefs(), IdempotencyKey: "id-2",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ID == second.ID {
+		t.Fatalf("run ids collide: %s", first.ID)
+	}
+	if len(first.ID) < len("run-") || !strings.Contains(first.ID, "run-") {
+		t.Fatalf("run id format = %q", first.ID)
+	}
+}
+
+func TestGenerationPersistsAcrossRestart(t *testing.T) {
+	store := NewMemoryStore()
+	ledger := fundedLedger(t)
+	gen := &scriptedGenerator{
+		submitFn: func(req video.SceneRequest) (*video.Job, error) {
+			return &video.Job{ProviderJobID: "job-" + req.Prompt, Status: "succeeded", OutputURL: "https://cdn/" + req.Prompt + ".mp4"}, nil
+		},
+	}
+	first := NewServiceWithStore(ledger, gen, testPricing(), store)
+	run, err := first.ConfirmAndGenerate(context.Background(), ConfirmRequest{
+		ProjectID: "p1", OwnerID: "u1", Scenes: testScenes(), References: testRefs(), IdempotencyKey: "restart-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a restart: a brand-new Service over the same Store. All reads
+	// go through the public API, which must hydrate from the Store.
+	second := NewServiceWithStore(ledger, gen, testPricing(), store)
+	got, err := second.Run(run.ID)
+	if err != nil {
+		t.Fatalf("Run after restart: %v", err)
+	}
+	if got.ID != run.ID || got.Status != domain.RunSucceeded {
+		t.Fatalf("run after restart = %+v", got)
+	}
+	scenes, err := second.Scenes(run.ID)
+	if err != nil {
+		t.Fatalf("Scenes after restart: %v", err)
+	}
+	if len(scenes) != 3 {
+		t.Fatalf("scenes after restart = %d", len(scenes))
+	}
+
+	// Idempotent repeat after restart returns the same run without charging
+	// the wallet again.
+	before := mustWallet(t, ledger, "u1")
+	repeat, err := second.ConfirmAndGenerate(context.Background(), ConfirmRequest{
+		ProjectID: "p1", OwnerID: "u1", Scenes: testScenes(), References: testRefs(), IdempotencyKey: "restart-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repeat.ID != run.ID {
+		t.Fatalf("idempotent run id after restart = %s, want %s", repeat.ID, run.ID)
+	}
+	after := mustWallet(t, ledger, "u1")
+	if after.Available != before.Available || after.Reserved != before.Reserved {
+		t.Fatalf("wallet changed on idempotent repeat: before %+v after %+v", before, after)
+	}
+
+	// A non-terminal run can still be polled across the restart.
+	processingGen := &scriptedGenerator{
+		submitFn: func(req video.SceneRequest) (*video.Job, error) {
+			return &video.Job{ProviderJobID: "job-" + req.Prompt, Status: "processing"}, nil
+		},
+		pollFn: func(id string) (*video.Job, error) {
+			return &video.Job{ProviderJobID: id, Status: "succeeded", OutputURL: "https://cdn/" + id + ".mp4"}, nil
+		},
+	}
+	processingLedger := fundedLedger(t)
+	processingFirst := NewServiceWithStore(processingLedger, processingGen, testPricing(), store)
+	processingRun, err := processingFirst.ConfirmAndGenerate(context.Background(), ConfirmRequest{
+		ProjectID: "p2", OwnerID: "u1", Scenes: testScenes(), References: testRefs(), IdempotencyKey: "restart-2",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if processingRun.Status != domain.RunProcessing {
+		t.Fatalf("processing run status = %s", processingRun.Status)
+	}
+	processingSecond := NewServiceWithStore(processingLedger, processingGen, testPricing(), store)
+	polled, err := processingSecond.Poll(context.Background(), processingRun.ID)
+	if err != nil {
+		t.Fatalf("Poll after restart: %v", err)
+	}
+	if polled.Status != domain.RunSucceeded {
+		t.Fatalf("polled run status = %s", polled.Status)
+	}
+}
+
+type failingStore struct {
+	MemoryStore
+	failSave bool
+}
+
+func (f *failingStore) Save(rec RunRecord) error {
+	if f.failSave {
+		return errors.New("d1 unavailable")
+	}
+	return f.MemoryStore.Save(rec)
+}
+
+func TestConfirmReleasesFundsWhenPersistFails(t *testing.T) {
+	store := &failingStore{failSave: true}
+	ledger := fundedLedger(t)
+	gen := &scriptedGenerator{
+		submitFn: func(req video.SceneRequest) (*video.Job, error) {
+			return &video.Job{ProviderJobID: "job", Status: "succeeded", OutputURL: "https://cdn/x.mp4"}, nil
+		},
+	}
+	svc := NewServiceWithStore(ledger, gen, testPricing(), store)
+	_, err := svc.ConfirmAndGenerate(context.Background(), ConfirmRequest{
+		ProjectID: "p1", OwnerID: "u1", Scenes: testScenes(), References: testRefs(), IdempotencyKey: "persist-fail",
+	})
+	if err == nil {
+		t.Fatal("expected persist error")
+	}
+	// The reservation must be released so no money is stuck.
+	w := mustWallet(t, ledger, "u1")
+	if w.Available != 50000 || w.Reserved != 0 {
+		t.Fatalf("wallet after persist failure = %+v", w)
 	}
 }

@@ -1,18 +1,64 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiException } from '../../core/api/client';
 import { formatSatang } from '../../core/utils/money';
-import {
-  getTransactions,
-  getWallet,
-  topup,
-  type WalletSummary,
-} from './walletRepository';
+import { Badge } from '../../shared/ui';
+import { Button } from '../../shared/ui';
+import { EmptyState } from '../../shared/ui';
+import { ErrorState } from '../../shared/ui';
+import { useWallet } from './WalletContext';
+import { getTransactions, topup } from './walletRepository';
 
 const presetAmounts = [100, 200, 500, 1000];
 
+const TX_TYPE_LABELS: Record<string, string> = {
+  topup: 'เติมเงิน',
+  reserve: 'จองยอด',
+  capture: 'ตัดจ่ายจริง',
+  release: 'คืนยอดจอง',
+  refund: 'คืนเงิน',
+  adjustment: 'ปรับยอด',
+};
+
+function txTypeLabel(type: string): string {
+  return TX_TYPE_LABELS[type] ?? type;
+}
+
+function txTypeTone(type: string): 'success' | 'warning' | 'danger' | 'neutral' | 'primary' {
+  switch (type) {
+    case 'topup':
+    case 'refund':
+      return 'success';
+    case 'reserve':
+      return 'primary';
+    case 'capture':
+      return 'warning';
+    case 'release':
+      return 'neutral';
+    default:
+      return 'neutral';
+  }
+}
+
+/// Accepts only relative paths starting with a single "/" to prevent open
+/// redirects (rejects "//", "http://", and any absolute URL).
+function sanitizeReturnTo(raw: string | null): string | null {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return null;
+  return raw;
+}
+
 export function WalletScreen() {
-  const [wallet, setWallet] = useState<WalletSummary | null>(null);
-  const [walletError, setWalletError] = useState<string | null>(null);
+  // The shared WalletContext is the single source of truth for the balance:
+  // no duplicate GET /v1/wallet on mount or after a top-up.
+  const {
+    wallet,
+    loading: walletLoading,
+    error: walletError,
+    refresh: refreshWalletContext,
+  } = useWallet();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const returnTo = sanitizeReturnTo(searchParams.get('returnTo'));
   const [transactions, setTransactions] = useState<Record<string, unknown>[]>([]);
   const [txError, setTxError] = useState<string | null>(null);
   const [selectedAmount, setSelectedAmount] = useState(10000);
@@ -20,15 +66,6 @@ export function WalletScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [snackbar, setSnackbar] = useState<string | null>(null);
-
-  const loadWallet = useCallback(async () => {
-    setWalletError(null);
-    try {
-      setWallet(await getWallet());
-    } catch (e) {
-      setWalletError(e instanceof ApiException ? e.message : 'โหลดยอดเงินไม่สำเร็จ');
-    }
-  }, []);
 
   const loadTransactions = useCallback(async () => {
     setTxError(null);
@@ -40,9 +77,8 @@ export function WalletScreen() {
   }, []);
 
   useEffect(() => {
-    void loadWallet();
     void loadTransactions();
-  }, [loadWallet, loadTransactions]);
+  }, [loadTransactions]);
 
   useEffect(() => {
     if (!snackbar) return;
@@ -63,7 +99,8 @@ export function WalletScreen() {
         amountSatang: amount * 100,
         idempotencyKey: `topup-${Date.now()}`,
       });
-      await Promise.all([loadWallet(), loadTransactions()]);
+      // One GET /v1/wallet syncs both this screen and the AppShell card/pill.
+      await Promise.all([refreshWalletContext(), loadTransactions()]);
       setSnackbar('เติมเงินสำเร็จ');
     } catch (e) {
       setError(e instanceof ApiException ? e.message : 'เติมเงินไม่สำเร็จ');
@@ -74,6 +111,29 @@ export function WalletScreen() {
 
   return (
     <>
+      {returnTo && (
+        <div className="app-bar" style={{ paddingBottom: 0 }}>
+          <div
+            className="card tight"
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              justifyContent: 'space-between',
+            }}
+          >
+            <span className="small">เติมเงินเสร็จแล้ว กลับไปหน้าเดิมได้ทันที</span>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => navigate(returnTo)}
+            >
+              กลับไปหน้าเดิม
+            </button>
+          </div>
+        </div>
+      )}
       <div className="app-bar">
         <h1>กระเป๋าเงินของฉัน</h1>
       </div>
@@ -82,15 +142,17 @@ export function WalletScreen() {
         <div>
         <div className="card">
           <div className="muted">ยอดเงินที่ใช้ได้</div>
-          {walletError ? (
-            <div className="danger" style={{ marginTop: 4 }}>
-              {walletError}
-            </div>
-          ) : wallet === null ? (
+          {walletError && wallet === null ? (
+            <ErrorState
+              title="โหลดยอดเงินไม่สำเร็จ"
+              description={walletError}
+              onRetry={() => void refreshWalletContext()}
+            />
+          ) : walletLoading && wallet === null ? (
             <div style={{ padding: 12 }}>
               <span className="spinner" />
             </div>
-          ) : (
+          ) : wallet === null ? null : (
             <>
               <div style={{ fontSize: 28, fontWeight: 700, marginTop: 4 }}>
                 {formatSatang(wallet.availableSatang)}
@@ -143,36 +205,46 @@ export function WalletScreen() {
           </div>
         )}
 
-        <button
-          type="button"
-          className="btn btn-primary"
+        <Button
+          variant="primary"
           style={{ marginTop: 12 }}
-          disabled={busy}
+          loading={busy}
           onClick={() => void handleTopup()}
         >
-          {busy ? <span className="spinner" /> : 'ดำเนินการเติมเงิน'}
-        </button>
+          ดำเนินการเติมเงิน
+        </Button>
         </div>
 
         <div>
         <strong className="wallet-section-title">รายการล่าสุด</strong>
         <div style={{ marginTop: 8 }}>
           {txError ? (
-            <div className="danger">{txError}</div>
+            <ErrorState
+              title="โหลดรายการไม่สำเร็จ"
+              description={txError}
+              onRetry={() => void loadTransactions()}
+            />
           ) : transactions.length === 0 ? (
-            <div className="muted">ยังไม่มีรายการ</div>
+            <EmptyState title="ยังไม่มีรายการ" description="รายการธุรกรรมจะแสดงที่นี่หลังเติมเงินหรือสร้างวิดีโอ" />
           ) : (
-            [...transactions].reverse().map((tx, i) => (
-              <div className="card tight" key={i}>
-                <div className="row between">
-                  <div>
-                    <div>{String(tx.description ?? '')}</div>
-                    <div className="muted small">{String(tx.type ?? '')}</div>
+            [...transactions].reverse().map((tx, i) => {
+              const type = String(tx.type ?? '');
+              return (
+                <div className="card tight" key={i}>
+                  <div className="row between">
+                    <div>
+                      <div>{String(tx.description ?? '')}</div>
+                      <div className="muted small" style={{ marginTop: 2 }}>
+                        <Badge tone={txTypeTone(type)}>{txTypeLabel(type)}</Badge>
+                      </div>
+                    </div>
+                    <div className="tabular-nums" style={{ fontWeight: 600 }}>
+                      {formatSatang(Number(tx.amount ?? 0))}
+                    </div>
                   </div>
-                  <div>{formatSatang(Number(tx.amount ?? 0))}</div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
         </div>

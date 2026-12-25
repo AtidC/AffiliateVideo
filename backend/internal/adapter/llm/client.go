@@ -45,3 +45,17 @@ type CreativeRequest struct {
 	// multimodal image_url parts.
 	ProductImages []string
 }
+
+// QACheckRequest is the input for the Layer 2 Critic LLM prompt QA.
+type QACheckRequest struct {
+	ProductTitle    string
+	VideoPrompt     string
+	DurationSeconds int
+	ReferenceCount  int
+}
+
+// QAChecker is optionally implemented by LLM adapters that can run the
+// Layer 2 Critic QA (physics, continuity, object conservation).
+type QAChecker interface {
+	CheckPromptQA(ctx context.Context, req QACheckRequest) (string, error)
+}

@@ -44,8 +44,14 @@ function isVideo(element, url) {
 // Shopee's generated class names change between deploys.
 const PRODUCT_IMAGE_RE = /\/file\/(?:th|cn|my|sg|id|ph|vn|br)-[a-z0-9@_.-]+/i;
 
-// Files to drop (e.g. video poster images, not product photos).
-const EXCLUDED_HASHES = new Set(['th-11134258-7r98z-lza9f5c8o71l63']);
+// Shopee rotates the contents of certain CDN assets daily: the hash's second
+// dash-separated segment stays fixed (e.g. `11134258`) while the trailing
+// segments change every day. Match on that segment instead of the full hash.
+const EXCLUDED_HASH_SEGMENTS = new Set(['11134258']);
+
+function isExcludedHash(hash) {
+  return EXCLUDED_HASH_SEGMENTS.has(hash.split('-')[1]);
+}
 
 function extractMedia() {
   const mediaByHash = new Map();
@@ -57,7 +63,7 @@ function extractMedia() {
     if (!PRODUCT_IMAGE_RE.test(url)) return;
     const hash = cleanHash(url);
     if (!hash || !/^(th|cn|my|sg|id|ph|vn|br)-/i.test(hash)) return;
-    if (EXCLUDED_HASHES.has(hash)) return;
+    if (isExcludedHash(hash)) return;
     if (mediaByHash.has(hash)) return;
     mediaByHash.set(hash, { hash });
   }

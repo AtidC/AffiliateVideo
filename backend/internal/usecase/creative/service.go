@@ -27,22 +27,29 @@ var editableKinds = map[string]bool{
 }
 
 // Service owns creative plan revisions and per-component version history.
-// It is in-memory for local development; production uses Firestore with the
-// same invariants (approved revisions immutable, edits touch one component).
+// Reads and writes are delegated to a Store: the default MemoryStore keeps
+// the previous behavior; D1-backed stores persist across restarts (ADR-05).
 type Service struct {
-	mu       sync.Mutex
 	llm      llm.CreativeLLM
-	plans    map[string][]domain.CreativePlan                 // projectID -> revisions (index 0 = rev 1)
-	versions map[string]map[string][]domain.CreativeComponent // projectID -> kind -> versions
+	store    Store
+	qaMu     sync.Mutex
+	qaCache  map[string]domain.PromptQAReport // key: projectID + ":" + revision
 	now      func() time.Time
 }
 
 func NewService(client llm.CreativeLLM) *Service {
+	return NewServiceWithStore(client, NewMemoryStore())
+}
+
+func NewServiceWithStore(client llm.CreativeLLM, store Store) *Service {
+	if store == nil {
+		store = NewMemoryStore()
+	}
 	return &Service{
-		llm:      client,
-		plans:    map[string][]domain.CreativePlan{},
-		versions: map[string]map[string][]domain.CreativeComponent{},
-		now:      time.Now,
+		llm:     client,
+		store:   store,
+		qaCache: map[string]domain.PromptQAReport{},
+		now:     time.Now,
 	}
 }
 
@@ -116,19 +123,19 @@ func (s *Service) Generate(ctx context.Context, projectID string, req llm.Creati
 		return domain.CreativePlan{}, fmt.Errorf("%w: %v", llm.ErrInvalidOutput, err)
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.plans[projectID] = []domain.CreativePlan{plan}
-	s.versions[projectID] = map[string][]domain.CreativeComponent{}
+	components := make([]domain.CreativeComponent, 0, len(componentContents(plan)))
 	for kind, content := range componentContents(plan) {
-		s.versions[projectID][kind] = []domain.CreativeComponent{{
+		components = append(components, domain.CreativeComponent{
 			ID:        projectID + ":" + kind,
 			ProjectID: projectID,
 			Kind:      kind,
 			Version:   1,
 			Content:   content,
 			UpdatedAt: plan.CreatedAt,
-		}}
+		})
+	}
+	if err := s.store.SavePlan(plan, components); err != nil {
+		return domain.CreativePlan{}, err
 	}
 	return plan, nil
 }
@@ -141,19 +148,14 @@ func (s *Service) Refine(ctx context.Context, projectID, feedback string) (domai
 	if strings.TrimSpace(feedback) == "" {
 		return domain.CreativePlan{}, ErrInvalidEdit
 	}
-	s.mu.Lock()
-	revs, ok := s.plans[projectID]
-	if !ok || len(revs) == 0 {
-		s.mu.Unlock()
-		return domain.CreativePlan{}, ErrNotFound
+	latest, err := s.Plan(projectID, 0)
+	if err != nil {
+		return domain.CreativePlan{}, err
 	}
-	latest := revs[len(revs)-1]
 	if latest.Status == "approved" {
-		s.mu.Unlock()
 		return domain.CreativePlan{}, ErrInvalidEdit
 	}
 	currentPlan, err := json.Marshal(latest)
-	s.mu.Unlock()
 	if err != nil {
 		return domain.CreativePlan{}, err
 	}
@@ -188,20 +190,17 @@ func (s *Service) Refine(ctx context.Context, projectID, feedback string) (domai
 		return domain.CreativePlan{}, fmt.Errorf("%w: %v", llm.ErrInvalidOutput, err)
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	revs = s.plans[projectID]
-	if len(revs) == 0 || revs[len(revs)-1].Revision != latest.Revision {
-		return domain.CreativePlan{}, ErrVersionConflict
-	}
-	s.plans[projectID] = append(revs, next)
+	components := make([]domain.CreativeComponent, 0, len(componentContents(next)))
 	for kind, content := range componentContents(next) {
-		versions := s.versions[projectID][kind]
+		versions, err := s.store.ComponentHistory(projectID, kind)
+		if err != nil {
+			return domain.CreativePlan{}, err
+		}
 		currentVersion := 1
 		if len(versions) > 0 {
 			currentVersion = versions[len(versions)-1].Version + 1
 		}
-		s.versions[projectID][kind] = append(versions, domain.CreativeComponent{
+		components = append(components, domain.CreativeComponent{
 			ID:        projectID + ":" + kind,
 			ProjectID: projectID,
 			Kind:      kind,
@@ -210,24 +209,15 @@ func (s *Service) Refine(ctx context.Context, projectID, feedback string) (domai
 			UpdatedAt: next.CreatedAt,
 		})
 	}
+	if err := s.store.SavePlan(next, components); err != nil {
+		return domain.CreativePlan{}, err
+	}
 	return next, nil
 }
 
 // Plan returns a specific revision (1-based). revision 0 returns the latest.
 func (s *Service) Plan(projectID string, revision int) (domain.CreativePlan, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	revs, ok := s.plans[projectID]
-	if !ok || len(revs) == 0 {
-		return domain.CreativePlan{}, ErrNotFound
-	}
-	if revision == 0 {
-		return revs[len(revs)-1], nil
-	}
-	if revision < 1 || revision > len(revs) {
-		return domain.CreativePlan{}, ErrNotFound
-	}
-	return revs[revision-1], nil
+	return s.store.Plan(projectID, revision)
 }
 
 // EditComponent creates a new draft revision where only the targeted
@@ -240,17 +230,17 @@ func (s *Service) EditComponent(projectID, kind, content string, expectedVersion
 	if strings.TrimSpace(content) == "" {
 		return domain.CreativePlan{}, domain.CreativeComponent{}, ErrInvalidEdit
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	revs, ok := s.plans[projectID]
-	if !ok || len(revs) == 0 {
-		return domain.CreativePlan{}, domain.CreativeComponent{}, ErrNotFound
+	latest, err := s.Plan(projectID, 0)
+	if err != nil {
+		return domain.CreativePlan{}, domain.CreativeComponent{}, err
 	}
-	latest := revs[len(revs)-1]
 	if latest.Status == "approved" {
 		return domain.CreativePlan{}, domain.CreativeComponent{}, ErrInvalidEdit
 	}
-	versions := s.versions[projectID][kind]
+	versions, err := s.store.ComponentHistory(projectID, kind)
+	if err != nil {
+		return domain.CreativePlan{}, domain.CreativeComponent{}, err
+	}
 	if len(versions) == 0 {
 		return domain.CreativePlan{}, domain.CreativeComponent{}, ErrNotFound
 	}
@@ -293,56 +283,100 @@ func (s *Service) EditComponent(projectID, kind, content string, expectedVersion
 		Content:   content,
 		UpdatedAt: next.CreatedAt,
 	}
-	s.plans[projectID] = append(revs, next)
-	s.versions[projectID][kind] = append(versions, component)
+	if err := s.store.SavePlan(next, []domain.CreativeComponent{component}); err != nil {
+		return domain.CreativePlan{}, domain.CreativeComponent{}, err
+	}
 	return next, component, nil
 }
 
 // Components returns the latest version of every component for a project.
 func (s *Service) Components(projectID string) ([]domain.CreativeComponent, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	byKind, ok := s.versions[projectID]
-	if !ok {
-		return nil, ErrNotFound
-	}
-	out := make([]domain.CreativeComponent, 0, len(byKind))
-	for _, versions := range byKind {
-		out = append(out, versions[len(versions)-1])
-	}
-	return out, nil
+	return s.store.Components(projectID)
 }
 
 // ComponentHistory returns all versions of one component.
 func (s *Service) ComponentHistory(projectID, kind string) ([]domain.CreativeComponent, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	versions := s.versions[projectID][kind]
-	if len(versions) == 0 {
-		return nil, ErrNotFound
-	}
-	out := make([]domain.CreativeComponent, len(versions))
-	copy(out, versions)
-	return out, nil
+	return s.store.ComponentHistory(projectID, kind)
 }
 
 // Approve marks the latest revision as approved. Approved revisions are
 // immutable: further edits are rejected.
 func (s *Service) Approve(projectID string) (domain.CreativePlan, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	revs, ok := s.plans[projectID]
-	if !ok || len(revs) == 0 {
-		return domain.CreativePlan{}, ErrNotFound
+	return s.store.ApprovePlan(projectID)
+}
+
+// ErrQANotSupported is returned when the LLM adapter cannot run the
+// Layer 2 Critic QA.
+var ErrQANotSupported = errors.New("llm adapter does not support prompt QA")
+
+// CheckPromptQA runs the Layer 2 Critic LLM QA for a plan revision and
+// caches the result per (projectId, revision). revision 0 uses the latest.
+func (s *Service) CheckPromptQA(ctx context.Context, projectID string, revision int) (domain.PromptQAReport, error) {
+	checker, ok := s.llm.(llm.QAChecker)
+	if !ok {
+		return domain.PromptQAReport{}, ErrQANotSupported
 	}
-	latest := revs[len(revs)-1]
-	if latest.Status == "approved" {
-		return latest, nil
+	plan, err := s.Plan(projectID, revision)
+	if err != nil {
+		return domain.PromptQAReport{}, err
 	}
-	latest.Status = "approved"
-	revs[len(revs)-1] = latest
-	s.plans[projectID] = revs
-	return latest, nil
+	key := projectID + ":" + fmt.Sprint(plan.Revision)
+	s.qaMu.Lock()
+	if cached, ok := s.qaCache[key]; ok {
+		s.qaMu.Unlock()
+		cached.Cached = true
+		return cached, nil
+	}
+	s.qaMu.Unlock()
+
+	if strings.TrimSpace(plan.VideoPrompt) == "" {
+		return domain.PromptQAReport{}, ErrNotFound
+	}
+	raw, err := checker.CheckPromptQA(ctx, llm.QACheckRequest{
+		ProductTitle:    plan.ProductTitle,
+		VideoPrompt:     plan.VideoPrompt,
+		DurationSeconds: totalPlanSeconds(plan),
+		ReferenceCount:  len(plan.Product.Facts),
+	})
+	if err != nil {
+		return domain.PromptQAReport{}, err
+	}
+	report, err := parseQAReport(raw)
+	if err != nil {
+		return domain.PromptQAReport{}, err
+	}
+	report.ProjectID = projectID
+	report.Revision = plan.Revision
+	report.CheckedAt = s.now().UTC()
+	report.Cached = false
+	s.qaMu.Lock()
+	s.qaCache[key] = report
+	s.qaMu.Unlock()
+	return report, nil
+}
+
+func totalPlanSeconds(p domain.CreativePlan) int {
+	total := 0
+	for _, scene := range p.Scenes {
+		total += scene.DurationSeconds
+	}
+	return total
+}
+
+func parseQAReport(raw string) (domain.PromptQAReport, error) {
+	trimmed := strings.TrimSpace(raw)
+	trimmed = strings.TrimPrefix(trimmed, "```json")
+	trimmed = strings.TrimPrefix(trimmed, "```")
+	trimmed = strings.TrimSuffix(trimmed, "```")
+	trimmed = strings.TrimSpace(trimmed)
+	var report domain.PromptQAReport
+	if err := json.Unmarshal([]byte(trimmed), &report); err != nil {
+		return domain.PromptQAReport{}, fmt.Errorf("%w: %v", llm.ErrInvalidOutput, err)
+	}
+	if report.Status == "" {
+		return domain.PromptQAReport{}, fmt.Errorf("%w: missing status", llm.ErrInvalidOutput)
+	}
+	return report, nil
 }
 
 func parsePlan(raw string) (domain.CreativePlan, error) {

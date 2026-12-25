@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/AtidC/AffiliateVideo/backend/internal/platform/logger"
 )
 
 const (
@@ -69,6 +71,49 @@ func (g *HiggsfieldGenerator) client() *http.Client {
 	return http.DefaultClient
 }
 
+// doCall performs the request and logs one io.call line with timing and
+// payloads. The Authorization header is never logged.
+func (g *HiggsfieldGenerator) doCall(ctx context.Context, httpReq *http.Request, body []byte) (*http.Response, []byte, error) {
+	startedAt := time.Now()
+	resp, callErr := g.client().Do(httpReq)
+	elapsedMs := time.Since(startedAt).Milliseconds()
+	if callErr != nil {
+		logger.LogIO(ctx, logger.IOEvent{
+			Target:    "higgsfield",
+			Method:    httpReq.Method,
+			URL:       httpReq.URL.String(),
+			ElapsedMs: elapsedMs,
+			Input:     body,
+			Err:       callErr,
+		})
+		return nil, nil, callErr
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		logger.LogIO(ctx, logger.IOEvent{
+			Target:    "higgsfield",
+			Method:    httpReq.Method,
+			URL:       httpReq.URL.String(),
+			Status:    resp.StatusCode,
+			ElapsedMs: elapsedMs,
+			Input:     body,
+			Err:       err,
+		})
+		return nil, nil, err
+	}
+	logger.LogIO(ctx, logger.IOEvent{
+		Target:    "higgsfield",
+		Method:    httpReq.Method,
+		URL:       httpReq.URL.String(),
+		Status:    resp.StatusCode,
+		ElapsedMs: elapsedMs,
+		Input:     body,
+		Output:    raw,
+	})
+	return resp, raw, nil
+}
+
 func (g *HiggsfieldGenerator) authHeader() string {
 	return "Key " + g.KeyID + ":" + g.KeySecret
 }
@@ -107,15 +152,29 @@ func (g *HiggsfieldGenerator) Submit(ctx context.Context, req SceneRequest) (*Jo
 		return nil, ErrNotConfigured
 	}
 	images := make([]string, 0, len(req.References))
+	productCount, charCount := 0, 0
 	for _, ref := range req.References {
 		if ref.Type == "product_image" || ref.Type == "character_image" {
 			if strings.TrimSpace(ref.URL) != "" {
 				images = append(images, ref.URL)
+				if ref.Type == "product_image" {
+					productCount++
+				} else {
+					charCount++
+				}
 			}
 		}
 	}
-	if len(images) == 0 {
-		return nil, ErrUnsupported
+	// ADR-06 reference image quota invariant: 1-49 product images, at most
+	// one character image, 50 image_urls total. No Text-to-Video fallback.
+	if productCount < 1 || productCount > 49 {
+		return nil, fmt.Errorf("%w: product reference images must be between 1 and 49 (got %d)", ErrUnsupported, productCount)
+	}
+	if charCount > 1 {
+		return nil, fmt.Errorf("%w: at most 1 character reference image is allowed (got %d)", ErrUnsupported, charCount)
+	}
+	if productCount+charCount > 50 {
+		return nil, fmt.Errorf("%w: total reference images must not exceed 50 (got %d)", ErrUnsupported, productCount+charCount)
 	}
 	if req.DurationSeconds < 2 || req.DurationSeconds > 45 {
 		return nil, fmt.Errorf("%w: duration %d out of range 2-45", ErrUnsupported, req.DurationSeconds)
@@ -151,12 +210,7 @@ func (g *HiggsfieldGenerator) Submit(ctx context.Context, req SceneRequest) (*Jo
 	if req.IdempotencyKey != "" {
 		httpReq.Header.Set("Idempotency-Key", req.IdempotencyKey)
 	}
-	resp, err := g.client().Do(httpReq)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	resp, raw, err := g.doCall(ctx, httpReq, body)
 	if err != nil {
 		return nil, err
 	}
@@ -191,12 +245,7 @@ func (g *HiggsfieldGenerator) Poll(ctx context.Context, providerJobID string) (*
 		return nil, err
 	}
 	httpReq.Header.Set("Authorization", g.authHeader())
-	resp, err := g.client().Do(httpReq)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	resp, raw, err := g.doCall(ctx, httpReq, nil)
 	if err != nil {
 		return nil, err
 	}

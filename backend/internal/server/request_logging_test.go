@@ -3,14 +3,17 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/AtidC/AffiliateVideo/backend/internal/platform/logger"
 )
 
-func TestRequestLoggingMiddleware(t *testing.T) {
+func TestRequestLoggingMiddlewareOneLinePerRequest(t *testing.T) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	handler := requestLoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -38,11 +41,14 @@ func TestRequestLoggingMiddleware(t *testing.T) {
 	}
 
 	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("expected exactly 1 log line, got %d: %s", len(lines), logs.String())
+	}
 	var entry map[string]any
-	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &entry); err != nil {
+	if err := json.Unmarshal([]byte(lines[0]), &entry); err != nil {
 		t.Fatalf("log JSON: %v; output=%s", err, logs.String())
 	}
-	if entry["event"] != "http.request.completed" ||
+	if entry["event"] != "http.request" ||
 		entry["requestID"] != requestID ||
 		entry["method"] != http.MethodPost ||
 		entry["path"] != "/v1/test" ||
@@ -55,20 +61,9 @@ func TestRequestLoggingMiddleware(t *testing.T) {
 	if entry["output"].(map[string]any)["ok"] != true {
 		t.Fatalf("output = %+v", entry["output"])
 	}
-	if _, ok := entry["elapsed_ms"].(float64); !ok {
-		t.Fatalf("elapsed_ms = %+v", entry["elapsed_ms"])
-	}
-
-	var startEntry map[string]any
-	startLine := lines[0]
-	if err := json.Unmarshal([]byte(startLine), &startEntry); err != nil {
-		t.Fatalf("start log JSON: %v", err)
-	}
-	if startEntry["event"] != "http.request.started" ||
-		startEntry["requestID"] != requestID ||
-		startEntry["method"] != http.MethodPost ||
-		startEntry["path"] != "/v1/test" {
-		t.Fatalf("start entry = %+v", startEntry)
+	// elapsed_ms belongs to io.call lines only.
+	if _, ok := entry["elapsed_ms"]; ok {
+		t.Fatalf("http.request must not carry elapsed_ms: %+v", entry)
 	}
 }
 
@@ -92,5 +87,112 @@ func TestRequestLoggingMiddlewareGeneratesRequestID(t *testing.T) {
 	}
 	if entry["requestID"] != requestID {
 		t.Fatalf("log requestID = %+v", entry["requestID"])
+	}
+}
+
+func TestRequestLoggingSkipsOptionsPreflight(t *testing.T) {
+	var logs bytes.Buffer
+	handler := requestLoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}), slog.New(slog.NewJSONHandler(&logs, nil)))
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodOptions, "/v1/wallet", nil))
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if strings.TrimSpace(logs.String()) != "" {
+		t.Fatalf("OPTIONS preflight must not be logged: %s", logs.String())
+	}
+}
+
+func TestRequestLoggingOmitsEmptyInputOutput(t *testing.T) {
+	var logs bytes.Buffer
+	handler := requestLoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}), slog.New(slog.NewJSONHandler(&logs, nil)))
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/wallet", nil))
+
+	var entry map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(logs.String())), &entry); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := entry["input"]; ok {
+		t.Fatalf("input must be omitted when empty: %+v", entry)
+	}
+	if _, ok := entry["output"]; ok {
+		t.Fatalf("output must be omitted when empty: %+v", entry)
+	}
+}
+
+func TestRequestLoggingDescribesRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		method, path, want string
+	}{
+		{http.MethodGet, "/v1/wallet", "Read wallet balance"},
+		{http.MethodGet, "/v1/wallet/transactions", "List wallet transactions"},
+		{http.MethodPost, "/v1/wallet/topups", "Top up wallet"},
+		{http.MethodPost, "/v1/projects", "Create project"},
+		{http.MethodGet, "/v1/projects", "List projects"},
+		{http.MethodGet, "/v1/projects/p1", "Get project"},
+		{http.MethodPost, "/v1/projects/p1/creative-preview", "Generate creative preview"},
+		{http.MethodPost, "/v1/projects/p1/refine", "Refine creative prompt"},
+		{http.MethodPost, "/v1/projects/p1/qa-check", "Run prompt QA check"},
+		{http.MethodGet, "/v1/projects/p1/estimate?durationSeconds=5", "Estimate video cost"},
+		{http.MethodPost, "/v1/projects/p1/confirm-and-generate", "Confirm and generate video"},
+		{http.MethodGet, "/v1/generation-runs/run-1", "Get generation run"},
+		{http.MethodPost, "/v1/generation-runs/run-1/poll", "Poll generation run"},
+		{http.MethodPost, "/v1/generation-runs/run-1/scenes/scene-01/retry", "Retry failed scene"},
+		{http.MethodGet, "/v1/characters", "List characters"},
+		{http.MethodPost, "/v1/characters", "Create character"},
+		{http.MethodPatch, "/v1/characters/char-1", "Rename character"},
+		{http.MethodDelete, "/v1/characters/char-1", "Delete character"},
+		{http.MethodPost, "/v1/uploads/image", "Create image upload URL"},
+	} {
+		var logs bytes.Buffer
+		handler := requestLoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}), slog.New(slog.NewJSONHandler(&logs, nil)))
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(tc.method, tc.path, nil))
+		var entry map[string]any
+		if err := json.Unmarshal([]byte(strings.TrimSpace(logs.String())), &entry); err != nil {
+			t.Fatalf("%s %s: %v", tc.method, tc.path, err)
+		}
+		if entry["msg"] != tc.want {
+			t.Fatalf("%s %s: msg = %q, want %q", tc.method, tc.path, entry["msg"], tc.want)
+		}
+	}
+}
+
+func TestRequestLoggingRecordsRootCauseError(t *testing.T) {
+	var logs bytes.Buffer
+	handler := requestLoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		logger.RecordError(r.Context(), errors.New("state: 404 not_found: no such table: projects"))
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":{"code":"internal_error","message":"internal error"}}`))
+	}), slog.New(slog.NewJSONHandler(&logs, nil)))
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/projects/p1", nil))
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	// The client response stays safe.
+	if strings.Contains(rec.Body.String(), "no such table") {
+		t.Fatalf("internal error leaked to the client: %s", rec.Body.String())
+	}
+	var entry map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(logs.String())), &entry); err != nil {
+		t.Fatal(err)
+	}
+	if entry["level"] != "ERROR" {
+		t.Fatalf("level = %+v, want ERROR", entry["level"])
+	}
+	if entry["error"] != "state: 404 not_found: no such table: projects" {
+		t.Fatalf("error = %+v, want the root cause", entry["error"])
 	}
 }

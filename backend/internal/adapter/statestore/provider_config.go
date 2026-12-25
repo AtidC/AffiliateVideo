@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/AtidC/AffiliateVideo/backend/internal/platform/logger"
 )
 
 // ProviderConfig carries provider credentials and LLM tuning values fetched
@@ -64,15 +66,41 @@ func FetchProviderConfig(ctx context.Context, stateBaseURL, stateToken string) (
 	}
 	req.Header.Set("X-State-Token", stateToken)
 	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("provider-config: %w", err)
+	startedAt := time.Now()
+	resp, callErr := client.Do(req)
+	elapsedMs := time.Since(startedAt).Milliseconds()
+	if callErr != nil {
+		logger.LogIO(ctx, logger.IOEvent{
+			Target:    "worker_config",
+			Method:    http.MethodGet,
+			URL:       url,
+			ElapsedMs: elapsedMs,
+			Err:       fmt.Errorf("provider-config: %w", callErr),
+		})
+		return nil, fmt.Errorf("provider-config: %w", callErr)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
+		logger.LogIO(ctx, logger.IOEvent{
+			Target:    "worker_config",
+			Method:    http.MethodGet,
+			URL:       url,
+			Status:    resp.StatusCode,
+			ElapsedMs: elapsedMs,
+			Err:       err,
+		})
 		return nil, err
 	}
+	// The response carries provider API keys: never log it.
+	logger.LogIO(ctx, logger.IOEvent{
+		Target:       "worker_config",
+		Method:       http.MethodGet,
+		URL:          url,
+		Status:       resp.StatusCode,
+		ElapsedMs:    elapsedMs,
+		RedactOutput: true,
+	})
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("provider-config: http %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
 	}

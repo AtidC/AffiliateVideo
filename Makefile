@@ -1,4 +1,4 @@
-.PHONY: test test-backend test-web test-app lint lint-backend lint-web lint-app dev-backend backend-log-tail backend-log-grep dev-web web-build web-serve d1-sql d1-import csv-peek csv-count csv-cols csv-search
+.PHONY: test test-backend test-web test-worker test-app lint lint-backend lint-web lint-app dev-backend backend-log-tail backend-log-grep dev-web web-build web-serve csv-peek csv-count csv-cols csv-search
 
 # Shopee product feed CSV to inspect
 CSV_FILE ?= data/shopee/1006_200101_Product Feed All Global Category_20261218T060217_1.csv
@@ -29,21 +29,19 @@ csv-search:
 	@test -n "$(CSV_ITEMID)" || { echo "usage: make csv-search CSV_ITEMID=<itemid>"; exit 1; }
 	python3 scripts/search_item.py "$(CSV_FILE)" "$(CSV_ITEMID)" $(if $(CSV_COLS),--cols "$(CSV_COLS)")
 
-test: test-backend test-web
+test: test-backend test-web test-worker
 
-D1_DATABASE ?= affiliate-video
-D1_CSV_FILES ?= data/shopee/1006_200101.csv data/shopee/1006_200189.csv
-D1_IMPORT_SQL ?= data/shopee/d1_import.sql
 BACKEND_LOG_FILE ?= /tmp/affiliate-video-backend.log
 BACKEND_LOG_REQUEST_ID ?=
-
-test: test-backend test-app
 
 test-backend:
 	cd backend && CGO_ENABLED=0 go test ./...
 
 test-web:
 	cd web && npm test
+
+test-worker:
+	node --test worker/test/*.test.mjs
 
 test-app:
 	cd app && flutter test
@@ -97,8 +95,4 @@ web-build:
 web-serve: web-build
 	cd web && python3 -m http.server $(WEB_PORT) --directory dist
 
-d1-sql:
-	python3 scripts/import_shopee_csv_to_d1.py $(D1_CSV_FILES) --replace --output $(D1_IMPORT_SQL)
 
-d1-import: d1-sql
-	npx -y wrangler@latest d1 execute "$(D1_DATABASE)" --remote --file="$(D1_IMPORT_SQL)"

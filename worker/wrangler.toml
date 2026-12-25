@@ -2,23 +2,16 @@ name = "affiliate-video-shopee-lookup"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
-# D1 bindings.
-# DB = Shopee product feed (read-only lookup data).
-# STATE_DB = app state (wallet, creative plans, generation runs).
-[[d1_databases]]
-binding = "DB"
-database_name = "affiliate-video"
-database_id = "331e5dbf-cc87-4d76-a830-7da6d4c58b42"
-
+# D1 binding for app state (wallet, creative plans, generation runs,
+# projects, character assets).
 [[d1_databases]]
 binding = "STATE_DB"
 database_name = "affiliate-video"
-database_id = "331e5dbf-cc87-4d76-a830-7da6d4c58b42"
+database_id = "2b62b3a9-1a12-455a-be54-1bc37f427e2d"
 
 [vars]
-# Shared secret required in the X-Lookup-Token header from the Go backend.
-# Set the real value with: npx wrangler secret put LOOKUP_TOKEN
-LOOKUP_TOKEN = ""
+# Shared secret required in the X-State-Token header from the Go backend.
+# Set the real value with: npx wrangler secret put STATE_TOKEN
 # Provider API keys for the Go backend (LLM + video). Set with:
 #   npx wrangler secret put LLM_API_KEY
 #   npx wrangler secret put HF_API_KEY_ID

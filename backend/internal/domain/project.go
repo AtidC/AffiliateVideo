@@ -17,9 +17,15 @@ type Project struct {
 	ProductURL   string        `json:"productUrl"`
 	ProductTitle string        `json:"productTitle,omitempty"`
 	ProductImage string        `json:"productImage,omitempty"`
+	ThumbnailURL string        `json:"thumbnailUrl,omitempty"`
 	Brief        string        `json:"brief,omitempty"`
 	Format       string        `json:"format"` // 9:16, 1:1, 16:9
 	Status       ProjectStatus `json:"status"`
 	CreatedAt    time.Time     `json:"createdAt"`
 	UpdatedAt    time.Time     `json:"updatedAt"`
+
+	ReferenceImages    []string `json:"referenceImages,omitempty"`
+	CharacterID        string   `json:"characterId,omitempty"`
+	LatestPlanRevision int      `json:"latestPlanRevision,omitempty"`
+	LatestRunID        string   `json:"latestRunId,omitempty"`
 }

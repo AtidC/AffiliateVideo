@@ -256,3 +256,47 @@ func TestOpenAICompatTextOnlyWhenNoImages(t *testing.T) {
 		t.Fatalf("user content should stay a plain string: %s", raw)
 	}
 }
+
+func TestOpenAICompatCheckPromptQA(t *testing.T) {
+	var gotBody chatRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{
+				"message": map[string]string{"content": `{"status":"warning","summary":"มีความเสี่ยง","issues":[{"severity":"warning","category":"continuity","shot":"Shot 2","message":"เสื้อเปียก","suggestion":"ระบุสภาพต่อเนื่อง"}]}`},
+				"finish_reason": "stop",
+			}},
+		})
+	}))
+	defer srv.Close()
+
+	c := NewOpenAICompatClient("sk-test", srv.URL, "")
+	out, err := c.CheckPromptQA(context.Background(), QACheckRequest{
+		ProductTitle:    "Serum",
+		VideoPrompt:     "Create a 9:16 reel...",
+		DurationSeconds: 15,
+		ReferenceCount:  2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `"status":"warning"`) {
+		t.Fatalf("out = %q", out)
+	}
+	if len(gotBody.Messages) != 2 || gotBody.Messages[0].Role != "system" || gotBody.Messages[1].Role != "user" {
+		t.Fatalf("messages = %+v", gotBody.Messages)
+	}
+	if !strings.Contains(gotBody.Messages[0].Content, "Physics & Continuity Critic") {
+		t.Fatalf("system prompt = %q", gotBody.Messages[0].Content)
+	}
+	if !strings.Contains(gotBody.Messages[1].Content, "Serum") || !strings.Contains(gotBody.Messages[1].Content, "Reference images available: 2") {
+		t.Fatalf("user prompt = %q", gotBody.Messages[1].Content)
+	}
+}
+
+func TestOpenAICompatCheckPromptQANotConfigured(t *testing.T) {
+	c := NewOpenAICompatClient("", "", "")
+	if _, err := c.CheckPromptQA(context.Background(), QACheckRequest{}); !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("err = %v, want ErrNotConfigured", err)
+	}
+}

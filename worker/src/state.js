@@ -22,7 +22,7 @@
 //   GET  /state/run/by-key?key=...                -> run id or 404
 
 function stateDB(env) {
-  return env.STATE_DB || env.DB;
+  return env.STATE_DB;
 }
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8' };
@@ -98,7 +98,7 @@ async function mutateWallet(env, body, kind) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(body.ref, body.userId, kind, body.amount, body.ref, body.key || null, body.description || kind, now));
   try {
-    await env.DB.batch(stmts);
+    await stateDB(env).batch(stmts);
   } catch (e) {
     const msg = String(e && e.message || e);
     if (msg.includes('idx_wallet_tx_idem') || msg.includes('UNIQUE')) {
@@ -177,7 +177,7 @@ async function putPlan(env, body) {
        ON CONFLICT(project_id, kind, version) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at`
     ).bind(plan.projectId, c.kind, c.version, c.content || '', c.updatedAt || now));
   }
-  await env.DB.batch(stmts);
+  await stateDB(env).batch(stmts);
   return json(201, { ok: true });
 }
 
@@ -237,7 +237,9 @@ async function putRun(env, body) {
   const stmts = [stateDB(env).prepare(
     `INSERT INTO generation_runs (id, project_id, owner_id, plan_revision, estimate, reserved, actual, status, idempotency_key, request_json, outstanding, reconciled, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at`
+     ON CONFLICT(id) DO UPDATE SET estimate = excluded.estimate, reserved = excluded.reserved,
+       actual = excluded.actual, status = excluded.status, request_json = excluded.request_json,
+       outstanding = excluded.outstanding, reconciled = excluded.reconciled, updated_at = excluded.updated_at`
   ).bind(run.id, run.projectId, run.ownerId, run.planRevision, run.estimate, run.reserved,
     run.actual || 0, run.status, run.idempotencyKey || null,
     typeof body.request === 'string' ? body.request : JSON.stringify(body.request || {}),
@@ -253,7 +255,7 @@ async function putRun(env, body) {
       sc.outputUri || null, sc.durationSeconds || 0, sc.actualCost || 0, sc.errorMessage || null, sc.updatedAt || now));
   }
   try {
-    await env.DB.batch(stmts);
+    await stateDB(env).batch(stmts);
   } catch (e) {
     const msg = String(e && e.message || e);
     if (msg.includes('idx_runs_idem') || msg.includes('UNIQUE')) {
@@ -305,6 +307,151 @@ async function runByKey(env, url) {
   return json(200, { id: row.id });
 }
 
+// ---- projects ----
+
+async function putProject(env, body) {
+  if (!body || !body.id || !body.ownerId || !body.status) {
+    return err(400, 'invalid_request', 'id, ownerId and status are required');
+  }
+  const now = nowISO();
+  await stateDB(env).prepare(
+    `INSERT INTO projects (id, owner_id, product_url, product_title, thumbnail_url, reference_images_json, brief, format, character_id, status, latest_plan_revision, latest_run_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET product_url = excluded.product_url, product_title = excluded.product_title,
+       thumbnail_url = excluded.thumbnail_url, reference_images_json = excluded.reference_images_json,
+       brief = excluded.brief, format = excluded.format, character_id = excluded.character_id,
+       status = excluded.status, latest_plan_revision = excluded.latest_plan_revision,
+       latest_run_id = excluded.latest_run_id, updated_at = excluded.updated_at`
+  ).bind(
+    body.id, body.ownerId, body.productUrl || null, body.productTitle || null,
+    body.thumbnailUrl || null,
+    Array.isArray(body.referenceImages) ? JSON.stringify(body.referenceImages) : null,
+    body.brief || null, body.format || null, body.characterId || null,
+    body.status, body.latestPlanRevision ?? null, body.latestRunId || null,
+    body.createdAt || now, body.updatedAt || now,
+  ).run();
+  return json(201, { ok: true });
+}
+
+function projectRowToJSON(r) {
+  let referenceImages = null;
+  if (r.reference_images_json) {
+    try {
+      referenceImages = JSON.parse(r.reference_images_json);
+    } catch {
+      referenceImages = null;
+    }
+  }
+  return {
+    id: r.id,
+    ownerId: r.owner_id,
+    productUrl: r.product_url || '',
+    productTitle: r.product_title || '',
+    thumbnailUrl: r.thumbnail_url || '',
+    referenceImages: referenceImages || [],
+    brief: r.brief || '',
+    format: r.format || '',
+    characterId: r.character_id || '',
+    status: r.status,
+    latestPlanRevision: r.latest_plan_revision ?? 0,
+    latestRunId: r.latest_run_id || '',
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+async function getProject(env, url) {
+  const id = url.searchParams.get('id');
+  if (!id) return err(400, 'invalid_request', 'id is required');
+  const row = await stateDB(env).prepare(
+    'SELECT * FROM projects WHERE id = ?'
+  ).bind(id).first();
+  if (!row) return err(404, 'not_found', 'project not found');
+  return json(200, projectRowToJSON(row));
+}
+
+async function listProjects(env, url) {
+  const ownerId = url.searchParams.get('ownerId');
+  if (!ownerId) return err(400, 'invalid_request', 'ownerId is required');
+  const status = url.searchParams.get('status');
+  const q = url.searchParams.get('q');
+  let sql = 'SELECT * FROM projects WHERE owner_id = ?';
+  const binds = [ownerId];
+  if (status) {
+    sql += ' AND status = ?';
+    binds.push(status);
+  }
+  if (q) {
+    sql += ' AND product_title LIKE ?';
+    binds.push('%' + q + '%');
+  }
+  sql += ' ORDER BY updated_at DESC';
+  const rows = await stateDB(env).prepare(sql).bind(...binds).all();
+  const out = (rows.results || []).map(projectRowToJSON);
+  return json(200, { projects: out });
+}
+
+// ---- character assets ----
+
+async function putCharacter(env, body) {
+  if (!body || !body.id || !body.ownerId || !body.name || !body.sourceUri || !body.status) {
+    return err(400, 'invalid_request', 'id, ownerId, name, sourceUri and status are required');
+  }
+  const now = nowISO();
+  await stateDB(env).prepare(
+    `INSERT INTO character_assets (id, owner_id, name, source_uri, status, version, consent_version, consent_accepted_at, created_at, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET name = excluded.name, source_uri = excluded.source_uri,
+       status = excluded.status, version = excluded.version, consent_version = excluded.consent_version,
+       consent_accepted_at = excluded.consent_accepted_at, updated_at = excluded.updated_at,
+       deleted_at = excluded.deleted_at`
+  ).bind(
+    body.id, body.ownerId, body.name, body.sourceUri, body.status, body.version ?? 1,
+    body.consentVersion || null, body.consentAcceptedAt || null,
+    body.createdAt || now, body.updatedAt || now, body.deletedAt || null,
+  ).run();
+  return json(201, { ok: true });
+}
+
+function characterRowToJSON(r) {
+  return {
+    id: r.id,
+    ownerId: r.owner_id,
+    name: r.name,
+    sourceUri: r.source_uri,
+    status: r.status,
+    version: r.version,
+    consentVersion: r.consent_version || '',
+    // NULL must stay null: Go's time.Time cannot unmarshal an empty string.
+    consentAcceptedAt: r.consent_accepted_at || null,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    deletedAt: r.deleted_at || null,
+  };
+}
+
+async function getCharacter(env, url) {
+  const id = url.searchParams.get('id');
+  if (!id) return err(400, 'invalid_request', 'id is required');
+  const row = await stateDB(env).prepare(
+    'SELECT * FROM character_assets WHERE id = ?'
+  ).bind(id).first();
+  if (!row) return err(404, 'not_found', 'character not found');
+  return json(200, characterRowToJSON(row));
+}
+
+async function listCharacters(env, url) {
+  const ownerId = url.searchParams.get('ownerId');
+  if (!ownerId) return err(400, 'invalid_request', 'ownerId is required');
+  const rows = await stateDB(env).prepare(
+    `SELECT * FROM character_assets
+     WHERE owner_id = ? AND deleted_at IS NULL AND status != 'deleted'
+     ORDER BY created_at DESC`
+  ).bind(ownerId).all();
+  const out = (rows.results || []).map(characterRowToJSON);
+  return json(200, { characters: out });
+}
+
 export async function handleState(request, env) {
   const authErr = checkAuth(request, env);
   if (authErr) return err(401, 'unauthorized', authErr);
@@ -319,6 +466,10 @@ export async function handleState(request, env) {
   if (method === 'GET' && path === '/component-history') return componentHistory(env, url);
   if (method === 'GET' && path === '/run') return getRun(env, url);
   if (method === 'GET' && path === '/run/by-key') return runByKey(env, url);
+  if (method === 'GET' && path === '/project') return getProject(env, url);
+  if (method === 'GET' && path === '/projects') return listProjects(env, url);
+  if (method === 'GET' && path === '/character') return getCharacter(env, url);
+  if (method === 'GET' && path === '/characters') return listCharacters(env, url);
 
   if (method === 'POST') {
     const body = await readBody(request);
@@ -331,6 +482,8 @@ export async function handleState(request, env) {
     if (path === '/plan/approve') return approvePlan(env, body);
     if (path === '/run') return putRun(env, body);
     if (path === '/run/update') return putRun(env, body);
+    if (path === '/project') return putProject(env, body);
+    if (path === '/character') return putCharacter(env, body);
   }
   return err(404, 'not_found', 'unknown state route');
 }

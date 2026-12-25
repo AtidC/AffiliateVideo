@@ -49,3 +49,23 @@ type CreativeComponent struct {
 	Content   string    `json:"content"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
+
+// PromptQAIssue is one finding from the Layer 2 Critic LLM QA.
+type PromptQAIssue struct {
+	Severity   string `json:"severity"` // pass, warning, error
+	Category   string `json:"category"` // object_count, continuity, physics, other
+	Shot       string `json:"shot,omitempty"`
+	Message    string `json:"message"`
+	Suggestion string `json:"suggestion,omitempty"`
+}
+
+// PromptQAReport is the Layer 2 Critic LLM QA result for one plan revision.
+type PromptQAReport struct {
+	ProjectID string          `json:"projectId"`
+	Revision  int             `json:"revision"`
+	Status    string          `json:"status"` // pass, warning, error
+	Summary   string          `json:"summary"`
+	Issues    []PromptQAIssue `json:"issues"`
+	CheckedAt time.Time       `json:"checkedAt"`
+	Cached    bool            `json:"cached"`
+}

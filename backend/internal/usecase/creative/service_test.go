@@ -203,3 +203,112 @@ func TestComponentHistory(t *testing.T) {
 		t.Fatalf("history = %+v", hist)
 	}
 }
+
+type qaLLM struct {
+	fakeLLM
+	calls int
+	raw   string
+}
+
+func (q *qaLLM) CheckPromptQA(ctx context.Context, req llm.QACheckRequest) (string, error) {
+	q.calls++
+	return q.raw, nil
+}
+
+const qaReportJSON = `{
+  "status": "warning",
+  "summary": "พบความเสี่ยงต่อเนื่อง",
+  "issues": [{
+    "severity": "warning",
+    "category": "continuity",
+    "shot": "Shot 2",
+    "message": "เสื้อเปียกน้ำแต่ช็อตถัดไปแห้ง",
+    "suggestion": "ระบุสภาพเสื้อต่อเนื่อง"
+  }]
+}`
+
+func TestServiceSurvivesRestartWithSharedStore(t *testing.T) {
+	store := NewMemoryStore()
+	first := NewServiceWithStore(fakeLLM{raw: validPlanJSON}, store)
+	if _, err := first.Generate(context.Background(), "p1", llm.CreativeRequest{ProductTitle: "Serum"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := first.EditComponent("p1", "concept", "edited concept", 1); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a restart: a brand-new Service over the same Store.
+	second := NewServiceWithStore(fakeLLM{raw: validPlanJSON}, store)
+	plan, err := second.Plan("p1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Revision != 2 || plan.Concept != "edited concept" {
+		t.Fatalf("plan after restart = %+v", plan)
+	}
+	components, err := second.Components("p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(components) == 0 {
+		t.Fatal("components missing after restart")
+	}
+	for _, c := range components {
+		if c.Kind == "concept" && (c.Version != 2 || c.Content != "edited concept") {
+			t.Fatalf("concept component after restart = %+v", c)
+		}
+	}
+}
+
+func TestCheckPromptQAParsesAndCaches(t *testing.T) {
+	client := &qaLLM{fakeLLM: fakeLLM{raw: validPlanJSON}, raw: qaReportJSON}
+	s := NewService(client)
+	if _, err := s.Generate(context.Background(), "p1", llm.CreativeRequest{ProductTitle: "Serum"}); err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := s.CheckPromptQA(context.Background(), "p1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Status != "warning" || report.Revision != 1 || report.Cached {
+		t.Fatalf("report = %+v", report)
+	}
+	if len(report.Issues) != 1 || report.Issues[0].Category != "continuity" || report.Issues[0].Shot != "Shot 2" {
+		t.Fatalf("issues = %+v", report.Issues)
+	}
+	if client.calls != 1 {
+		t.Fatalf("llm calls = %d, want 1", client.calls)
+	}
+
+	// Second call is served from cache without hitting the LLM again.
+	again, err := s.CheckPromptQA(context.Background(), "p1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.Cached || again.CheckedAt.Equal(report.CheckedAt) == false {
+		t.Fatalf("cached report = %+v", again)
+	}
+	if client.calls != 1 {
+		t.Fatalf("llm calls after cache = %d, want 1", client.calls)
+	}
+}
+
+func TestCheckPromptQARejectsUnsupportedAdapter(t *testing.T) {
+	s := NewService(fakeLLM{raw: validPlanJSON})
+	if _, err := s.Generate(context.Background(), "p1", llm.CreativeRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CheckPromptQA(context.Background(), "p1", 0); !errors.Is(err, ErrQANotSupported) {
+		t.Fatalf("err = %v, want ErrQANotSupported", err)
+	}
+}
+
+func TestCheckPromptQANotConfigured(t *testing.T) {
+	s := NewService(llm.NewOpenAICompatClient("", "", ""))
+	// No plan exists yet, so the not-found error surfaces first; the
+	// not-configured path is covered by the adapter test.
+	if _, err := s.CheckPromptQA(context.Background(), "p1", 0); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}

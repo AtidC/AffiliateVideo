@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/AtidC/AffiliateVideo/backend/internal/adapter/video"
+	"github.com/AtidC/AffiliateVideo/backend/internal/platform/logger"
 	"github.com/AtidC/AffiliateVideo/backend/internal/domain"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/generation"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/wallet"
@@ -23,6 +24,7 @@ func (s *Server) handleGetWallet(w http.ResponseWriter, r *http.Request) {
 	}
 	bal, err := s.ledger.Wallet(r.Context(), userID)
 	if err != nil {
+		logger.RecordError(r.Context(), err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to read wallet")
 		return
 	}
@@ -37,6 +39,7 @@ func (s *Server) handleWalletTransactions(w http.ResponseWriter, r *http.Request
 	}
 	entries, err := s.ledger.Entries(r.Context(), userID)
 	if err != nil {
+		logger.RecordError(r.Context(), err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to read transactions")
 		return
 	}
@@ -71,12 +74,14 @@ func (s *Server) handleTopup(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, domain.ErrInvalidAmount):
 			writeError(w, http.StatusUnprocessableEntity, "invalid_amount", "invalid amount")
 		default:
+			logger.RecordError(r.Context(), err)
 			writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
 		}
 		return
 	}
 	bal, err := s.ledger.Wallet(r.Context(), userID)
 	if err != nil {
+		logger.RecordError(r.Context(), err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to read wallet")
 		return
 	}
@@ -94,7 +99,7 @@ func (s *Server) handleEstimate(w http.ResponseWriter, r *http.Request) {
 	resolution := r.URL.Query().Get("resolution")
 	estimate, err := s.generation.Estimate(duration, resolution)
 	if err != nil {
-		writeGenerationError(w, err)
+		writeGenerationError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -131,12 +136,23 @@ func (s *Server) handleConfirmAndGenerate(w http.ResponseWriter, r *http.Request
 	}
 	plan, err := s.creative.Plan(projectID, req.PlanRevision)
 	if err != nil {
-		writeCreativeError(w, err)
+		writeCreativeError(w, r, err)
 		return
 	}
-	if plan.Status != "approved" {
-		writeError(w, http.StatusUnprocessableEntity, "plan_not_approved", "creative plan must be approved before generation")
-		return
+	// ADR-04 single CTA: a draft plan is approved only after the generation
+	// confirm succeeds, so a 402/422 failure leaves the draft editable. When
+	// the caller pins an older revision, reject with a version conflict
+	// instead of approving the wrong revision.
+	if plan.Status != "approved" && req.PlanRevision > 0 {
+		latest, err := s.creative.Plan(projectID, 0)
+		if err != nil {
+			writeCreativeError(w, r, err)
+			return
+		}
+		if latest.Revision != plan.Revision {
+			writeError(w, http.StatusConflict, "version_conflict", "plan revision is stale")
+			return
+		}
 	}
 	scenes := make([]generation.ScenePlan, 0, len(plan.Scenes))
 	if req.DurationSeconds > 0 {
@@ -170,16 +186,37 @@ func (s *Server) handleConfirmAndGenerate(w http.ResponseWriter, r *http.Request
 		IdempotencyKey: req.IdempotencyKey,
 	})
 	if err != nil {
-		writeGenerationError(w, err)
+		writeGenerationError(w, r, err)
 		return
 	}
+	// Approve only after the confirm succeeded so a failed confirm (402/422)
+	// leaves the draft editable.
+	if plan.Status != "approved" {
+		if _, err := s.creative.Approve(projectID); err != nil {
+			writeCreativeError(w, r, err)
+			return
+		}
+	}
+	// Best-effort: keep the project's latest run pointer and status in sync
+	// with the actual run status (a terminal run must not leave the project
+	// stuck on "generating").
+	s.syncProjectLatest(r.Context(), userID, projectID, plan.Revision, run.ID, projectStatusForRun(run.Status))
 	writeJSON(w, http.StatusCreated, run)
 }
 
 func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
+	userID := r.Header.Get("X-User-ID")
+	if strings.TrimSpace(userID) == "" {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "X-User-ID header is required")
+		return
+	}
 	run, err := s.generation.Run(r.PathValue("id"))
 	if err != nil {
-		writeGenerationError(w, err)
+		writeGenerationError(w, r, err)
+		return
+	}
+	if run.OwnerID != userID {
+		writeError(w, http.StatusForbidden, "forbidden", "you do not have access to this run")
 		return
 	}
 	scenes, _ := s.generation.Scenes(run.ID)
@@ -187,26 +224,56 @@ func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePollRun(w http.ResponseWriter, r *http.Request) {
-	run, err := s.generation.Poll(r.Context(), r.PathValue("id"))
-	if err != nil {
-		writeGenerationError(w, err)
+	userID := r.Header.Get("X-User-ID")
+	if strings.TrimSpace(userID) == "" {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "X-User-ID header is required")
 		return
 	}
+	runID := r.PathValue("id")
+	if owned, err := s.generation.Run(runID); err != nil {
+		writeGenerationError(w, r, err)
+		return
+	} else if owned.OwnerID != userID {
+		writeError(w, http.StatusForbidden, "forbidden", "you do not have access to this run")
+		return
+	}
+	run, err := s.generation.Poll(r.Context(), runID)
+	if err != nil {
+		writeGenerationError(w, r, err)
+		return
+	}
+	// Best-effort: reflect the run status on the owning project.
+	s.syncProjectLatest(r.Context(), userID, run.ProjectID, 0, run.ID, projectStatusForRun(run.Status))
 	scenes, _ := s.generation.Scenes(run.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"run": run, "scenes": scenes})
 }
 
 func (s *Server) handleRetryScene(w http.ResponseWriter, r *http.Request) {
-	run, err := s.generation.RetryScene(r.Context(), r.PathValue("id"), r.PathValue("sceneId"))
-	if err != nil {
-		writeGenerationError(w, err)
+	userID := r.Header.Get("X-User-ID")
+	if strings.TrimSpace(userID) == "" {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "X-User-ID header is required")
 		return
 	}
+	runID := r.PathValue("id")
+	if owned, err := s.generation.Run(runID); err != nil {
+		writeGenerationError(w, r, err)
+		return
+	} else if owned.OwnerID != userID {
+		writeError(w, http.StatusForbidden, "forbidden", "you do not have access to this run")
+		return
+	}
+	run, err := s.generation.RetryScene(r.Context(), runID, r.PathValue("sceneId"))
+	if err != nil {
+		writeGenerationError(w, r, err)
+		return
+	}
+	// Best-effort: keep the project status in sync after a retry.
+	s.syncProjectLatest(r.Context(), userID, run.ProjectID, 0, run.ID, projectStatusForRun(run.Status))
 	scenes, _ := s.generation.Scenes(run.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"run": run, "scenes": scenes})
 }
 
-func writeGenerationError(w http.ResponseWriter, err error) {
+func writeGenerationError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, generation.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "resource not found")
@@ -217,6 +284,7 @@ func writeGenerationError(w http.ResponseWriter, err error) {
 	case errors.Is(err, video.ErrNotConfigured):
 		writeError(w, http.StatusServiceUnavailable, "provider_not_configured", "video provider is not configured")
 	default:
+		logger.RecordError(r.Context(), err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
 	}
 }

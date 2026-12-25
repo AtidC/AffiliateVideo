@@ -1,17 +1,17 @@
 :root {
-  --primary: #2f5d3a;
-  --primary-soft: #eef5e5;
-  --background: #f7f6f1;
-  --surface: #ffffff;
-  --text: #1f2a22;
-  --muted: #6b756d;
-  --border: #dde2da;
-  --warning: #b26a00;
-  --danger: #b3261e;
-  --radius: 16px;
-  --shadow: 0 1px 2px rgba(31, 42, 34, 0.06);
-  --sidebar-w: 240px;
-  --bottom-nav-h: 62px;
+  --primary: var(--color-primary);
+  --primary-soft: var(--color-primary-soft);
+  --background: var(--color-bg);
+  --surface: var(--color-surface);
+  --text: var(--color-text);
+  --muted: var(--color-text-secondary);
+  --border: var(--color-border);
+  --warning: var(--color-warning);
+  --danger: var(--color-danger);
+  --radius: var(--radius-lg);
+  --shadow: var(--shadow-card);
+  --sidebar-w: 15.5rem;
+  --bottom-nav-h: 4rem;
   --bottom-offset: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom));
   --content-pad: 16px;
   --gap: 16px;
@@ -51,7 +51,7 @@ body {
   color: var(--text);
   font-family: 'Noto Sans Thai', 'Inter', ui-sans-serif, system-ui, -apple-system,
     'Segoe UI', sans-serif;
-  font-size: 16px;
+  font-size: var(--text-base);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
@@ -121,7 +121,7 @@ a {
 }
 
 .app-bar h1 {
-  font-size: 20px;
+  font-size: var(--text-lg);
   font-weight: 600;
   margin: 0;
   flex: 1;
@@ -231,11 +231,11 @@ a {
 }
 
 .small {
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 
 .medium {
-  font-size: 15px;
+  font-size: var(--text-sm);
 }
 
 .danger {
@@ -342,11 +342,11 @@ textarea.text-field {
 .chip {
   display: inline-flex;
   align-items: center;
-  padding: 6px 12px;
+  padding: 0.4rem 0.75rem;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface);
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 
 .chip.selected {
@@ -359,7 +359,7 @@ textarea.text-field {
 .chip.static {
   background: #f1f5ec;
   border-color: transparent;
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 
 .radio-row {
@@ -382,7 +382,7 @@ textarea.text-field {
   gap: 10px;
   padding: 8px 0;
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 
 .checkbox-row input {
@@ -690,9 +690,9 @@ textarea.text-field {
   transform: translateX(-50%);
   background: #1f2a22;
   color: #fff;
-  padding: 10px 18px;
+  padding: 0.65rem 1.1rem;
   border-radius: 10px;
-  font-size: 13px;
+  font-size: var(--text-xs);
   z-index: 80;
 }
 
@@ -720,7 +720,8 @@ textarea.text-field {
 
 /* ---------- Responsive layout ---------- */
 
-.product-input-grid,
+/* Legacy 1-col defaults (only for screens without dedicated CSS grids).
+   Do NOT override .product-input-grid (defined in product-flow.css). */
 .wallet-grid,
 .editable-grid,
 .scene-grid,
@@ -745,7 +746,7 @@ textarea.text-field {
 .duration-value {
   flex: none;
   color: var(--primary);
-  font-size: 22px;
+  font-size: var(--text-xl);
   font-weight: 700;
 }
 
@@ -845,7 +846,7 @@ textarea.text-field {
   resize: vertical;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     'Liberation Mono', monospace;
-  font-size: 14px;
+  font-size: var(--text-sm);
   line-height: 1.55;
 }
 

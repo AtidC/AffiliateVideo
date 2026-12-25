@@ -64,9 +64,12 @@ export async function confirmAndGenerate(input: {
   return generationRunFromJson({ run: data, scenes: [] });
 }
 
-export async function getRun(runId: string): Promise<GenerationRunView> {
+export async function getRun(runId: string, signal?: AbortSignal): Promise<GenerationRunView> {
   return generationRunFromJson(
-    await api.get<Record<string, unknown>>(`/v1/generation-runs/${runId}`),
+    await api.get<Record<string, unknown>>(
+      `/v1/generation-runs/${encodeURIComponent(runId)}`,
+      signal,
+    ),
   );
 }
 

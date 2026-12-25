@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -142,5 +143,55 @@ func TestHiggsfieldPollMapsFailure(t *testing.T) {
 	}
 	if job.Status != "failed" || job.ErrorMessage != "content rejected" {
 		t.Fatalf("job = %+v", job)
+	}
+}
+
+func TestHiggsfieldReferenceQuota(t *testing.T) {
+	productRefs := func(n int) []ReferenceInput {
+		refs := make([]ReferenceInput, 0, n)
+		for i := 0; i < n; i++ {
+			refs = append(refs, ReferenceInput{Type: "product_image", URL: fmt.Sprintf("https://img.example.com/p%d.jpg", i)})
+		}
+		return refs
+	}
+	for _, tc := range []struct {
+		name    string
+		refs    []ReferenceInput
+		wantErr bool
+	}{
+		{name: "zero product images rejected", refs: nil, wantErr: true},
+		{name: "one product image allowed", refs: productRefs(1), wantErr: false},
+		{name: "fifty product images rejected", refs: productRefs(50), wantErr: true},
+		{name: "two character images rejected", refs: append(productRefs(1), ReferenceInput{Type: "character_image", URL: "https://img.example.com/c1.jpg"}, ReferenceInput{Type: "character_image", URL: "https://img.example.com/c2.jpg"}), wantErr: true},
+		{name: "forty nine product plus one character allowed", refs: append(productRefs(49), ReferenceInput{Type: "character_image", URL: "https://img.example.com/c.jpg"}), wantErr: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			called := false
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				called = true
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "queued", "request_id": "req-q"})
+			}))
+			defer srv.Close()
+			g := NewHiggsfieldGenerator("id", "secret")
+			g.BaseURL = srv.URL
+			_, err := g.Submit(context.Background(), SceneRequest{
+				Prompt: "p", DurationSeconds: 5, Resolution: "720p", References: tc.refs,
+			})
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("expected error")
+				}
+				if called {
+					t.Fatal("network was called despite quota rejection")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !called {
+				t.Fatal("expected network call")
+			}
+		})
 	}
 }

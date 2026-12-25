@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,12 +43,15 @@ type ConfirmRequest struct {
 
 // Service orchestrates generation runs: reserve funds, submit each scene as
 // an independent R2V job, poll, retry only failed scenes, and reconcile the
-// actual charge against the reservation.
+// actual charge against the reservation. State is persisted through a Store:
+// the default MemoryStore keeps the previous behavior; D1-backed stores
+// survive restarts (ADR-05).
 type Service struct {
 	mu        sync.Mutex
 	ledger    wallet.Store
 	generator video.Generator
 	pricing   pricing.Config
+	store     Store
 	runs      map[string]*runState
 	byKey     map[string]string // idempotency key -> run ID
 	now       func() time.Time
@@ -63,10 +67,18 @@ type runState struct {
 }
 
 func NewService(ledger wallet.Store, generator video.Generator, cfg pricing.Config) *Service {
+	return NewServiceWithStore(ledger, generator, cfg, NewMemoryStore())
+}
+
+func NewServiceWithStore(ledger wallet.Store, generator video.Generator, cfg pricing.Config, store Store) *Service {
+	if store == nil {
+		store = NewMemoryStore()
+	}
 	return &Service{
 		ledger:    ledger,
 		generator: generator,
 		pricing:   cfg,
+		store:     store,
 		runs:      map[string]*runState{},
 		byKey:     map[string]string{},
 		now:       time.Now,
@@ -106,8 +118,18 @@ func (s *Service) ConfirmAndGenerate(ctx context.Context, req ConfirmRequest) (d
 		}
 		totalSeconds += sc.DurationSeconds
 	}
+	// Default to 720p to match HiggsfieldGenerator.Submit, which also
+	// defaults an empty resolution to 720p.
+	if req.Resolution == "" {
+		req.Resolution = "720p"
+	}
 	if req.Resolution != "480p" && req.Resolution != "720p" {
 		return domain.GenerationRun{}, fmt.Errorf("%w: resolution %s is not supported", ErrInvalidState, req.Resolution)
+	}
+	// ADR-06 reference image quota invariant: 1-49 product images, at most
+	// one character image, 50 image_urls total (Happy Wan API spec).
+	if err := validateReferenceQuota(req.References); err != nil {
+		return domain.GenerationRun{}, err
 	}
 	estimate, err := s.Estimate(totalSeconds, req.Resolution)
 	if err != nil {
@@ -122,8 +144,21 @@ func (s *Service) ConfirmAndGenerate(ctx context.Context, req ConfirmRequest) (d
 			return run, nil
 		}
 	}
+	s.mu.Unlock()
+	// After a restart the in-memory index is empty; the Store still knows
+	// the idempotency key, so a repeat confirm must not charge again.
+	if req.IdempotencyKey != "" {
+		if rec, err := s.store.GetByKey(req.IdempotencyKey); err == nil {
+			if _, loadErr := s.loadState(rec.Run.ID); loadErr == nil {
+				return rec.Run, nil
+			}
+		}
+	}
+	s.mu.Lock()
 	s.seq++
-	runID := fmt.Sprintf("run-%04d", s.seq)
+	// Collision-resistant run ID: the sequence alone can collide after a
+	// restart, so the creation timestamp is part of the ID.
+	runID := fmt.Sprintf("run-%d-%04d", s.now().UnixNano(), s.seq)
 	now := s.now().UTC()
 	run := domain.GenerationRun{
 		ID:             runID,
@@ -165,6 +200,18 @@ func (s *Service) ConfirmAndGenerate(ctx context.Context, req ConfirmRequest) (d
 		s.mu.Unlock()
 		return domain.GenerationRun{}, err
 	}
+	if err := s.persist(ctx, runID); err != nil {
+		// The reservation succeeded but persistence failed: release the
+		// reserved funds and drop the in-memory entry so no money is stuck.
+		_ = s.ledger.Release(ctx, req.OwnerID, estimate, runID, "release:"+runID)
+		s.mu.Lock()
+		delete(s.runs, runID)
+		if req.IdempotencyKey != "" {
+			delete(s.byKey, req.IdempotencyKey)
+		}
+		s.mu.Unlock()
+		return domain.GenerationRun{}, err
+	}
 
 	// Submit each scene independently. A failure in one scene does not stop
 	// the others.
@@ -173,6 +220,74 @@ func (s *Service) ConfirmAndGenerate(ctx context.Context, req ConfirmRequest) (d
 	}
 	s.refreshRunStatus(ctx, runID)
 	return s.Run(runID)
+}
+
+// validateReferenceQuota enforces the ADR-06 invariant: 1-49 product images,
+// at most one character image, 50 image_urls total.
+func validateReferenceQuota(refs []video.ReferenceInput) error {
+	productCount, charCount := 0, 0
+	for _, ref := range refs {
+		if strings.TrimSpace(ref.URL) == "" {
+			continue
+		}
+		switch ref.Type {
+		case "product_image":
+			productCount++
+		case "character_image":
+			charCount++
+		}
+	}
+	if productCount < 1 || productCount > 49 {
+		return fmt.Errorf("%w: product reference images must be between 1 and 49 (got %d)", ErrInvalidState, productCount)
+	}
+	if charCount > 1 {
+		return fmt.Errorf("%w: at most 1 character reference image is allowed (got %d)", ErrInvalidState, charCount)
+	}
+	if productCount+charCount > 50 {
+		return fmt.Errorf("%w: total reference images must not exceed 50 (got %d)", ErrInvalidState, productCount+charCount)
+	}
+	return nil
+}
+
+// persist writes the current run state to the Store.
+func (s *Service) persist(_ context.Context, runID string) error {
+	s.mu.Lock()
+	state, ok := s.runs[runID]
+	if !ok {
+		s.mu.Unlock()
+		return nil
+	}
+	rec := RunRecord{
+		Run:              state.run,
+		Scenes:           append([]domain.GenerationScene(nil), state.scenes...),
+		Request:          state.req,
+		Outstanding:      state.outstanding,
+		ReconciledActual: state.reconciledActual,
+	}
+	s.mu.Unlock()
+	if err := s.store.Save(rec); err != nil {
+		return err
+	}
+	return nil
+}
+
+// persistUpdate overwrites an existing run in the Store.
+func (s *Service) persistUpdate(_ context.Context, runID string) error {
+	s.mu.Lock()
+	state, ok := s.runs[runID]
+	if !ok {
+		s.mu.Unlock()
+		return nil
+	}
+	rec := RunRecord{
+		Run:              state.run,
+		Scenes:           append([]domain.GenerationScene(nil), state.scenes...),
+		Request:          state.req,
+		Outstanding:      state.outstanding,
+		ReconciledActual: state.reconciledActual,
+	}
+	s.mu.Unlock()
+	return s.store.Update(rec)
 }
 
 func (s *Service) submitScene(ctx context.Context, runID string, index int) {
@@ -193,13 +308,14 @@ func (s *Service) submitScene(ctx context.Context, runID string, index int) {
 		IdempotencyKey:  runID + ":" + scene.SceneID,
 	})
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	state = s.runs[runID]
 	sc := &state.scenes[index]
 	sc.UpdatedAt = s.now().UTC()
 	if err != nil {
 		sc.Status = domain.SceneFailed
 		sc.ErrorMessage = err.Error()
+		s.mu.Unlock()
+		_ = s.persistUpdate(ctx, runID)
 		return
 	}
 	sc.ProviderJobID = job.ProviderJobID
@@ -215,16 +331,17 @@ func (s *Service) submitScene(ctx context.Context, runID string, index int) {
 	default:
 		sc.Status = domain.SceneSubmitted
 	}
+	s.mu.Unlock()
+	_ = s.persistUpdate(ctx, runID)
 }
 
 // Poll refreshes all non-terminal scenes from the provider.
 func (s *Service) Poll(ctx context.Context, runID string) (domain.GenerationRun, error) {
-	s.mu.Lock()
-	state, ok := s.runs[runID]
-	if !ok {
-		s.mu.Unlock()
-		return domain.GenerationRun{}, ErrNotFound
+	state, err := s.loadState(runID)
+	if err != nil {
+		return domain.GenerationRun{}, err
 	}
+	s.mu.Lock()
 	ids := make([]string, len(state.scenes))
 	for i, sc := range state.scenes {
 		ids[i] = sc.ProviderJobID
@@ -263,6 +380,7 @@ func (s *Service) Poll(ctx context.Context, runID string) (domain.GenerationRun,
 			}
 		}
 		s.mu.Unlock()
+		_ = s.persistUpdate(ctx, runID)
 	}
 	s.refreshRunStatus(ctx, runID)
 	return s.Run(runID)
@@ -272,12 +390,11 @@ func (s *Service) Poll(ctx context.Context, runID string) (domain.GenerationRun,
 // never regenerated. Retrying creates new billable usage, so the caller must
 // have confirmed the extra cost; the estimate is reserved again for the scene.
 func (s *Service) RetryScene(ctx context.Context, runID, sceneID string) (domain.GenerationRun, error) {
-	s.mu.Lock()
-	state, ok := s.runs[runID]
-	if !ok {
-		s.mu.Unlock()
-		return domain.GenerationRun{}, ErrNotFound
+	state, err := s.loadState(runID)
+	if err != nil {
+		return domain.GenerationRun{}, err
 	}
+	s.mu.Lock()
 	index := -1
 	for i, sc := range state.scenes {
 		if sc.SceneID == sceneID {
@@ -312,6 +429,7 @@ func (s *Service) RetryScene(ctx context.Context, runID, sceneID string) (domain
 	state.run.Status = domain.RunProcessing
 	state.run.UpdatedAt = s.now().UTC()
 	s.mu.Unlock()
+	_ = s.persistUpdate(ctx, runID)
 
 	s.submitScene(ctx, runID, index)
 	s.refreshRunStatus(ctx, runID)
@@ -357,6 +475,7 @@ func (s *Service) refreshRunStatus(ctx context.Context, runID string) {
 	reserved := state.outstanding
 	if !terminal {
 		s.mu.Unlock()
+		_ = s.persistUpdate(ctx, runID)
 		return
 	}
 	// Actual cost = sum of succeeded scene durations at the configured rate.
@@ -390,25 +509,59 @@ func (s *Service) refreshRunStatus(ctx context.Context, runID string) {
 			s.mu.Unlock()
 		}
 	}
+	_ = s.persistUpdate(ctx, runID)
+}
+
+// loadState returns the in-memory run state, hydrating it from the Store
+// when the process has restarted (ADR-05).
+func (s *Service) loadState(runID string) (*runState, error) {
+	s.mu.Lock()
+	state, ok := s.runs[runID]
+	s.mu.Unlock()
+	if ok {
+		return state, nil
+	}
+	rec, err := s.store.Get(runID)
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	hydrated := &runState{
+		run:              rec.Run,
+		scenes:           append([]domain.GenerationScene(nil), rec.Scenes...),
+		req:              rec.Request,
+		outstanding:      rec.Outstanding,
+		reconciledActual: rec.ReconciledActual,
+	}
+	s.mu.Lock()
+	if existing, ok := s.runs[runID]; ok {
+		s.mu.Unlock()
+		return existing, nil
+	}
+	s.runs[runID] = hydrated
+	if hydrated.run.IdempotencyKey != "" {
+		s.byKey[hydrated.run.IdempotencyKey] = runID
+	}
+	s.mu.Unlock()
+	return hydrated, nil
 }
 
 func (s *Service) Run(runID string) (domain.GenerationRun, error) {
+	state, err := s.loadState(runID)
+	if err != nil {
+		return domain.GenerationRun{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	state, ok := s.runs[runID]
-	if !ok {
-		return domain.GenerationRun{}, ErrNotFound
-	}
 	return state.run, nil
 }
 
 func (s *Service) Scenes(runID string) ([]domain.GenerationScene, error) {
+	state, err := s.loadState(runID)
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	state, ok := s.runs[runID]
-	if !ok {
-		return nil, ErrNotFound
-	}
 	out := make([]domain.GenerationScene, len(state.scenes))
 	copy(out, state.scenes)
 	return out, nil

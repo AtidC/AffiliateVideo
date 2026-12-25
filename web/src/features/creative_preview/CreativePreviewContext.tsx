@@ -17,7 +17,6 @@ import {
 
 interface CreativePreviewState {
   plan: CreativePlan;
-  walletSatang: number;
   revision: number;
   editedComponents: Set<string>;
   componentVersions: Record<string, number>;
@@ -26,21 +25,24 @@ interface CreativePreviewState {
   previewError: string | null;
   progressStep: number;
   referenceImages: string[];
+  characterImageUrl: string | null;
+  pendingProductTitle: string;
   durationSeconds: number;
   resolution: '480p' | '720p';
 }
 
 interface CreativePreviewContextValue extends CreativePreviewState {
-  remainingSatang: number;
-  canAfford: boolean;
   canUndo: boolean;
   loadPlan: (plan: CreativePlan, referenceImages?: string[]) => void;
   editComponent: (key: string, value: string) => Promise<void>;
   undo: () => void;
   formattedCost: () => string;
-  formattedWallet: () => string;
-  formattedRemaining: () => string;
-  beginPreview: (referenceImages: string[]) => void;
+  formattedRemaining: (walletSatang: number) => string;
+  beginPreview: (
+    referenceImages: string[],
+    characterImageUrl?: string | null,
+    productTitle?: string,
+  ) => void;
   setProgressStep: (step: number) => void;
   completePreview: (plan: CreativePlan) => void;
   failPreview: (error: string) => void;
@@ -48,6 +50,10 @@ interface CreativePreviewContextValue extends CreativePreviewState {
     durationSeconds: number,
     resolution: '480p' | '720p',
   ) => void;
+  applyPlanUpdate: (nextPlan: CreativePlan) => void;
+  updatePromptLocal: (rawPrompt: string) => void;
+  registerPreviewAbort: (controller: AbortController) => void;
+  cancelPreview: () => void;
 }
 
 const defaultVersions: Record<string, number> = {
@@ -68,7 +74,6 @@ const CreativePreviewContext = createContext<CreativePreviewContextValue | null>
 export function CreativePreviewProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<CreativePreviewState>({
     plan: mockCreativePlan,
-    walletSatang: 25000,
     revision: 1,
     editedComponents: new Set(),
     componentVersions: {},
@@ -77,9 +82,12 @@ export function CreativePreviewProvider({ children }: { children: ReactNode }) {
     previewError: null,
     progressStep: 0,
     referenceImages: [],
+    characterImageUrl: null,
+    pendingProductTitle: '',
     durationSeconds: 15,
     resolution: '720p',
   });
+  const previewAbortRef = useRef<AbortController | null>(null);
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -88,9 +96,8 @@ export function CreativePreviewProvider({ children }: { children: ReactNode }) {
     plan: CreativePlan,
     referenceImages: string[] = [],
   ) => {
-    setState({
+    setState((prev) => ({
       plan,
-      walletSatang: 25000,
       revision: plan.revision,
       editedComponents: new Set(),
       componentVersions: { ...defaultVersions },
@@ -99,19 +106,38 @@ export function CreativePreviewProvider({ children }: { children: ReactNode }) {
       previewError: null,
       progressStep: 3,
       referenceImages,
+      characterImageUrl: prev.characterImageUrl,
+      pendingProductTitle: plan.productTitle,
       durationSeconds: 15,
       resolution: '720p',
-    });
+    }));
   }, []);
 
-  const beginPreview = useCallback((referenceImages: string[]) => {
+  const beginPreview = useCallback((
+    referenceImages: string[],
+    characterImageUrl?: string | null,
+    productTitle?: string,
+  ) => {
     setState((prev) => ({
       ...prev,
       isLoading: true,
       previewError: null,
       progressStep: 0,
       referenceImages,
+      characterImageUrl: characterImageUrl ?? null,
+      pendingProductTitle: productTitle ?? '',
     }));
+  }, []);
+
+  // Registers the AbortController owned by ProductInputScreen so the cancel
+  // button in AiThinkingView can abort the in-flight generatePreview request.
+  const registerPreviewAbort = useCallback((controller: AbortController) => {
+    previewAbortRef.current = controller;
+  }, []);
+
+  const cancelPreview = useCallback(() => {
+    previewAbortRef.current?.abort();
+    previewAbortRef.current = null;
   }, []);
 
   const setProgressStep = useCallback((step: number) => {
@@ -121,7 +147,6 @@ export function CreativePreviewProvider({ children }: { children: ReactNode }) {
   const completePreview = useCallback((plan: CreativePlan) => {
     setState((prev) => ({
       plan,
-      walletSatang: 25000,
       revision: plan.revision,
       editedComponents: new Set(),
       componentVersions: { ...defaultVersions },
@@ -130,6 +155,8 @@ export function CreativePreviewProvider({ children }: { children: ReactNode }) {
       previewError: null,
       progressStep: 3,
       referenceImages: prev.referenceImages,
+      characterImageUrl: prev.characterImageUrl,
+      pendingProductTitle: plan.productTitle,
       durationSeconds: prev.durationSeconds,
       resolution: prev.resolution,
     }));
@@ -149,6 +176,39 @@ export function CreativePreviewProvider({ children }: { children: ReactNode }) {
     resolution: '480p' | '720p',
   ) => {
     setState((prev) => ({ ...prev, durationSeconds, resolution }));
+  }, []);
+
+  // Pushes the current plan into history so Undo can revert shot edits,
+  // raw prompt saves and AI refine results alike.
+  const applyPlanUpdate = useCallback((nextPlan: CreativePlan) => {
+    setState((prev) => {
+      // Skip the history push when the previous plan is already the same
+      // revision (e.g. the local edit already pushed it) to avoid duplicate
+      // undo entries for a single user action.
+      if (prev.plan.revision === nextPlan.revision && prev.plan.videoPrompt === nextPlan.videoPrompt) {
+        return { ...prev, plan: nextPlan, revision: nextPlan.revision };
+      }
+      return {
+        ...prev,
+        plan: nextPlan,
+        revision: nextPlan.revision,
+        history: [...prev.history, prev.plan],
+      };
+    });
+  }, []);
+
+  // Local-only prompt edit (no backend call). Used by the Raw Prompt editor
+  // so the Structured View re-parses immediately; Undo history is pushed.
+  const updatePromptLocal = useCallback((rawPrompt: string) => {
+    setState((prev) => {
+      const plan = prev.plan;
+      const updated: CreativePlan = { ...plan, videoPrompt: rawPrompt };
+      return {
+        ...prev,
+        plan: updated,
+        history: [...prev.history, plan],
+      };
+    });
   }, []);
 
   const editComponentAction = useCallback(async (key: string, value: string) => {
@@ -235,23 +295,24 @@ export function CreativePreviewProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<CreativePreviewContextValue>(() => {
-    const remainingSatang = state.walletSatang - state.plan.estimatedCostSatang;
     return {
       ...state,
-      remainingSatang,
-      canAfford: state.walletSatang >= state.plan.estimatedCostSatang,
       canUndo: state.history.length > 0,
       loadPlan,
       editComponent: editComponentAction,
       undo,
       formattedCost: () => formatSatang(state.plan.estimatedCostSatang),
-      formattedWallet: () => formatSatang(state.walletSatang),
-      formattedRemaining: () => formatSatang(remainingSatang),
+      formattedRemaining: (walletSatang: number) =>
+        formatSatang(walletSatang - state.plan.estimatedCostSatang),
       beginPreview,
       setProgressStep,
       completePreview,
       failPreview,
       setGenerationSettings,
+      applyPlanUpdate,
+      updatePromptLocal,
+      registerPreviewAbort,
+      cancelPreview,
     };
   }, [
     state,
@@ -263,6 +324,10 @@ export function CreativePreviewProvider({ children }: { children: ReactNode }) {
     completePreview,
     failPreview,
     setGenerationSettings,
+    applyPlanUpdate,
+    updatePromptLocal,
+    registerPreviewAbort,
+    cancelPreview,
   ]);
 
   return (
@@ -270,6 +335,14 @@ export function CreativePreviewProvider({ children }: { children: ReactNode }) {
       {children}
     </CreativePreviewContext.Provider>
   );
+}
+
+/**
+ * Resolves the product title shown while the AI is thinking. Returns the
+ * trimmed pending title only — never falls back to the mock plan title.
+ */
+export function resolveThinkingProductTitle(pendingProductTitle: string): string {
+  return pendingProductTitle.trim();
 }
 
 export function useCreativePreview(): CreativePreviewContextValue {

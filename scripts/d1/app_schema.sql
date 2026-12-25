@@ -1,5 +1,4 @@
 -- AffiliateVideo app state schema (wallet, creative plans, generation runs).
--- Applied to the same D1 database as shopee_products.
 -- All money values are integer satang. Timestamps are RFC3339 UTC strings.
 
 CREATE TABLE IF NOT EXISTS wallets (
@@ -85,3 +84,40 @@ CREATE TABLE IF NOT EXISTS generation_scenes (
 
 CREATE INDEX IF NOT EXISTS idx_scenes_run
 ON generation_scenes(run_id);
+
+CREATE TABLE IF NOT EXISTS projects (
+  id                    TEXT NOT NULL PRIMARY KEY,
+  owner_id              TEXT NOT NULL,
+  product_url           TEXT,
+  product_title         TEXT,
+  thumbnail_url         TEXT,
+  reference_images_json TEXT,
+  brief                 TEXT,
+  format                TEXT,
+  character_id          TEXT,
+  status                TEXT NOT NULL,
+  latest_plan_revision  INTEGER,
+  latest_run_id         TEXT,
+  created_at            TEXT NOT NULL,
+  updated_at            TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_projects_owner
+ON projects(owner_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS character_assets (
+  id                 TEXT NOT NULL PRIMARY KEY,
+  owner_id           TEXT NOT NULL,
+  name               TEXT NOT NULL,
+  source_uri         TEXT NOT NULL,
+  status             TEXT NOT NULL,
+  version            INTEGER NOT NULL,
+  consent_version    TEXT,
+  consent_accepted_at TEXT,
+  created_at         TEXT NOT NULL,
+  updated_at         TEXT NOT NULL,
+  deleted_at         TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_characters_owner
+ON character_assets(owner_id, created_at);

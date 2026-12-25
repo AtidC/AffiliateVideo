@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest';
+import { parseHappyWanPrompt } from '../parser/happyWanPromptParser';
+import { hasBlockingLintError, runPromptLint } from './promptLint';
+
+const basePrompt = [
+  '[OVERVIEW]',
+  'Morning routine reel.',
+  '',
+  '[SHOT 1 (0.0-5.0s) - HOOK]',
+  '- Action: She picks up the bottle',
+  '- Dialogue: เช้าที่ดี',
+  '',
+  '[SHOT 2 (5.0-10.0s) - PRODUCT]',
+  '- Action: She applies serum',
+  '- Dialogue: เพิ่มช่วงเวลาดี ๆ',
+  '',
+  '[NEGATIVE PROMPT]',
+  'no subtitles, no watermark',
+].join('\n');
+
+function lint(overrides: {
+  rawPrompt?: string;
+  referenceCount?: number;
+  durationSeconds?: number;
+}) {
+  const rawPrompt = overrides.rawPrompt ?? basePrompt;
+  return runPromptLint({
+    rawPrompt,
+    parsed: parseHappyWanPrompt(rawPrompt),
+    referenceCount: overrides.referenceCount ?? 2,
+    durationSeconds: overrides.durationSeconds ?? 10,
+  });
+}
+
+describe('runPromptLint', () => {
+  it('passes a well-formed prompt with no issues', () => {
+    const result = lint({});
+    expect(result.issues).toHaveLength(0);
+    expect(hasBlockingLintError(result)).toBe(false);
+  });
+
+  it('flags char_limit as error above 25,000 characters', () => {
+    const long = `${basePrompt}\n${'x'.repeat(25001)}`;
+    const result = lint({ rawPrompt: long });
+    const issue = result.issues.find((i) => i.rule === 'char_limit');
+    expect(issue?.severity).toBe('error');
+    expect(hasBlockingLintError(result)).toBe(true);
+  });
+
+  it('flags reference_quota as error for 0 and 50 references', () => {
+    for (const count of [0, 50]) {
+      const result = lint({ referenceCount: count });
+      const issue = result.issues.find((i) => i.rule === 'reference_quota');
+      expect(issue?.severity).toBe('error');
+      expect(hasBlockingLintError(result)).toBe(true);
+    }
+  });
+
+  it('accepts 1 and 49 references without reference_quota issue', () => {
+    for (const count of [1, 49]) {
+      const result = lint({ referenceCount: count });
+      expect(result.issues.find((i) => i.rule === 'reference_quota')).toBeUndefined();
+    }
+  });
+
+  it('flags image_tag_bounds as warning when prompt references more images than selected', () => {
+    const raw = basePrompt.replace('She applies serum', 'She applies serum from @Image4');
+    const result = lint({ rawPrompt: raw, referenceCount: 3 });
+    const issue = result.issues.find((i) => i.rule === 'image_tag_bounds');
+    expect(issue?.severity).toBe('warning');
+    expect(issue?.message).toContain('@Image4');
+    expect(hasBlockingLintError(result)).toBe(false);
+  });
+
+  it('flags timestamp_continuity when shots have a gap', () => {
+    const raw = basePrompt.replace('[SHOT 2 (5.0-10.0s)', '[SHOT 2 (12.0-15.0s)');
+    const result = lint({ rawPrompt: raw, durationSeconds: 15 });
+    const issue = result.issues.find((i) => i.rule === 'timestamp_continuity');
+    expect(issue?.severity).toBe('warning');
+    expect(issue?.message).toContain('Shot 2');
+  });
+
+  it('flags timestamp_continuity when the timeline exceeds the duration', () => {
+    const result = lint({ durationSeconds: 8 });
+    const issue = result.issues.find((i) => i.rule === 'timestamp_continuity');
+    expect(issue?.severity).toBe('warning');
+    expect(issue?.message).toContain('10s');
+  });
+
+  it('flags thai_speech_pacing when dialogue is too long for the shot', () => {
+    const longDialogue = 'ค'.repeat(60);
+    const raw = basePrompt.replace('เช้าที่ดี', longDialogue);
+    const result = lint({ rawPrompt: raw });
+    const issue = result.issues.find((i) => i.rule === 'thai_speech_pacing');
+    expect(issue?.severity).toBe('warning');
+    expect(issue?.message).toContain('Shot 1');
+  });
+
+  it('reports system_negative_present as info when the negative prompt is missing', () => {
+    const raw = basePrompt.replace('\n[NEGATIVE PROMPT]\nno subtitles, no watermark', '');
+    const result = lint({ rawPrompt: raw });
+    const issue = result.issues.find((i) => i.rule === 'system_negative_present');
+    expect(issue?.severity).toBe('info');
+    expect(hasBlockingLintError(result)).toBe(false);
+  });
+});
+
+describe('hasBlockingLintError', () => {
+  it('is false for warnings and info only', () => {
+    expect(hasBlockingLintError({ issues: [] })).toBe(false);
+    expect(
+      hasBlockingLintError({
+        issues: [{ rule: 'x', severity: 'warning', message: 'w' }],
+      }),
+    ).toBe(false);
+    expect(
+      hasBlockingLintError({
+        issues: [{ rule: 'x', severity: 'info', message: 'i' }],
+      }),
+    ).toBe(false);
+  });
+
+  it('is true when any error exists', () => {
+    expect(
+      hasBlockingLintError({
+        issues: [{ rule: 'x', severity: 'error', message: 'e' }],
+      }),
+    ).toBe(true);
+  });
+});

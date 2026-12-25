@@ -15,7 +15,10 @@ import (
 	"github.com/AtidC/AffiliateVideo/backend/internal/adapter/video"
 	"github.com/AtidC/AffiliateVideo/backend/internal/pricing"
 	"github.com/AtidC/AffiliateVideo/backend/internal/server"
+	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/character"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/creative"
+	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/generation"
+	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/project"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/wallet"
 )
 
@@ -27,6 +30,9 @@ func main() {
 
 	logger, closeLog := newLogger()
 	defer closeLog()
+	// Make the ordered JSONL logger the default so adapters that log without
+	// a request context (e.g. startup I/O) write to LOG_FILE too.
+	slog.SetDefault(logger)
 
 	// Provider secrets live in Cloudflare (Wrangler secrets) and are fetched
 	// from the Worker /provider-config endpoint at startup. Plain env vars
@@ -85,6 +91,28 @@ func main() {
 		THBPerSecond:     thbPerSecond,
 		THBPerSecond480p: thbPerSecond480p,
 		THBPerSecond720p: thbPerSecond720p,
+	}
+
+	// ADR-05: when the Worker state API is configured, creative plans and
+	// generation runs persist to D1 and survive restarts.
+	if stateURL, token := os.Getenv("STATE_API_URL"), os.Getenv("STATE_TOKEN"); stateURL != "" && token != "" {
+		creativeStore := statestore.NewD1CreativeStore(stateURL, token)
+		generationStore := statestore.NewD1GenerationStore(stateURL, token)
+		projectStore := statestore.NewD1ProjectStore(stateURL, token)
+		characterStore := statestore.NewD1CharacterStore(stateURL, token)
+		creativeService = creative.NewServiceWithStore(creativeService.LLM(), creativeStore)
+		generationService := generation.NewServiceWithStore(ledger, generator, cfg, generationStore)
+		projectService := project.NewService(projectStore)
+		characterService := character.NewService(characterStore)
+		srv := server.NewWithFullServices(creativeService, ledger, generator, cfg, generationService, logger)
+		srv.SetDomainServices(projectService, characterService)
+		logger.Info("api listening on :" + port)
+		if err := http.ListenAndServe(":"+port, srv.Handler()); err != nil {
+			logger.Error("api stopped", "error", err)
+			closeLog()
+			os.Exit(1)
+		}
+		return
 	}
 
 	srv := server.NewWithServicesAndLogger(creativeService, ledger, generator, cfg, logger)

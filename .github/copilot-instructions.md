@@ -1,35 +1,63 @@
-# Copilot instructions
+# GitHub Copilot Instructions — AffiliateVideo
 
-กฎการทำงานสำหรับ AI agent ใน repo นี้ — อ่านก่อนทำงานทุกครั้ง
+You are the **Backend / Worker / Logic Implementer** working in VS Code for the `AffiliateVideo` repository, collaborating with Antigravity (PM / BA / SA / UX-UI / QA) and the Product Owner.
 
-## ขั้นตอนเริ่มงาน (ทำทุกครั้ง)
+> **Role Update (2026-12-25):** Antigravity owns the entire **UX/UI** (both design and Frontend UI implementation). Do NOT work on UX/UI unless a `TASK-XXX.md` explicitly assigns it to you. Focus on Backend, Worker, Extension, and assigned non-UI logic/state/test tasks.
 
-1. อ่านเอกสารหลักก่อนแก้โค้ด:
-   - `docs/SPECIFICATION.md` — ขอบเขตและกฎ non-negotiable
-   - `docs/DEVELOPMENT_PLAN.md` — สถานะปัจจุบันและ spike ที่ทำแล้ว
-   - `docs/DEVELOPMENT_GUIDE.md` — ลำดับ milestone
-2. ตรวจ `git status` และ diff ล่าสุดเพื่อเข้าใจงานที่ค้างอยู่
-3. ถ้างานเกี่ยวกับ Shopee/Web/extension ให้อ่าน `docs/SPECIFICATION.md` §10 และ §18 ด้วย
+## Mandatory Reading Order Before Writing Code
 
-## กฎการสื่อสาร
+Before making ANY code change, you MUST read and follow:
+1. `AGENTS.md` — non-negotiable product, financial, security, and scope guardrails.
+2. `docs/03-architecture.md` — system architecture, folder structure, API contracts, and state boundaries.
+3. The specific assigned handoff file: `docs/handoffs/TASK-XXX.md` (only work on the task explicitly assigned by the user).
 
-- **อธิบายแนวทางและข้อจำกัดก่อนแก้โค้ดเสมอ** โดยเฉพาะเรื่องที่ "ทำได้จริงหรือไม่" — อย่าลงมือแก้แล้วค่อยมาบอกว่าทำไม่ได้
-- อย่ารายงาน "เสร็จแล้ว" ก่อนผู้ใช้ test ผ่านจริง — ใช้คำว่า "พร้อมให้ test" แทน
+If the task involves UI/screens, also read `docs/02-ux-ui-spec.md`.
+If the task involves business rules or validation, also read `docs/01-requirements.md` and `docs/04-qa-test-plan.md`.
+
+## Communication Rules (Thai-First)
+
 - ตอบเป็นภาษาไทย กระชับ ตรงประเด็น
+- **อธิบายแนวทางและข้อจำกัดก่อนแก้โค้ดเสมอ** โดยเฉพาะเรื่องที่ทำได้จริงหรือไม่ — อย่าลงมือแก้แล้วค่อยมาบอกว่าทำไม่ได้
+- **อย่ารายงานว่า "เสร็จแล้ว" ก่อนผู้ใช้/QA ทดสอบผ่านจริง** — ให้ใช้คำว่า **"พร้อมให้ test"** แทน
 - ถ้าคำขอขัดกับเอกสารหรือข้อจำกัดทางเทคนิค ให้ชี้ให้เห็นทันที ไม่เดาไปเอง
 
-## ข้อเท็จจริงของโปรเจกต์ (ห้ามขัด)
+## Verified Project Facts (Do Not Contradict)
 
-- **ลำดับความสำคัญปัจจุบัน: ทำ Web (`web/`) ให้เสร็จก่อน** — ห้ามแตะ Flutter (`app/`) จนกว่าผู้ใช้จะสั่งให้กลับไปทำ Flutter หรืองานนั้นจำเป็นต่อความถูกต้องของ flow เดียวกันที่ Web ใช้อยู่ (เช่น extension/contract ที่แชร์กัน) ถ้าจำเป็นต้องแตะ ให้แจ้งเหตุผลก่อนแก้
-- Project รองรับ **ทั้ง Web และ Android** — Web ใช้ Chrome Extension เป็นสถาปัตยกรรมหลักฝั่ง extraction ห้ามเสนอถอน extension ออก
-- โครงการ**ไม่มีสิทธิใช้ Shopee OpenPlatform/Affiliate API** — ห้ามใช้เป็น fallback หรือ dependency
-- D1 feed มีเฉพาะ itemid จาก CSV snapshot ที่ import ไม่ใช่ทุก itemid ของ Shopee
-- Server-side scraping Shopee โดน anti-bot block (POC ยืนยันแล้ว) — extraction ทำที่ client (Android: ตรง, Web: ผ่าน extension)
+- **Web (`web/`) เป็นเป้าหมายหลักใน v1** — ห้ามแตะ Flutter (`app/`) จนกว่า Task หรือผู้ใช้จะสั่งชัดเจน
+- **Web ใช้ Chrome Extension (`extension/`) เป็นสถาปัตยกรรมหลักฝั่ง Shopee extraction — ห้ามเสนอถอน Extension ออก** (หมายเหตุ: ห้ามให้ Extension Gate ขวางหน้า Wallet / Projects / Characters)
+- โครงการ **ไม่มีสิทธิใช้ Shopee OpenPlatform / Affiliate API** — ห้ามเสนอหรือใช้เป็น fallback/dependency
+- server-side scraping Shopee โดน anti-bot block และเลิกใช้ D1 `shopee_products` feed แล้ว (ดึงข้อมูลผ่าน Chrome Extension เท่านั้น)
 - ไม่ใช้ video preview ใน v1 — media ที่ดึงมาเป็น image เท่านั้น
+- คำสั่งรัน dev มาตรฐาน: `make dev-web` (Brave + Extension), `make dev-backend` (Go API)
 
-## การทำงานกับโค้ด
+## Strict Execution Rules
 
-- แก้แบบ surgical: เฉพาะส่วนที่เกี่ยวข้อง ไม่แตะงานอื่น
-- หลังแก้ทุกครั้ง: `cd app && flutter analyze` และ build ตาม platform ที่เกี่ยวข้อง
-- ไม่รัน `flutter test` เว้นแต่ผู้ใช้สั่ง — ผู้ใช้ test เอง
-- ใช้ `make dev-web` สำหรับรัน Web (Brave), `make dev-backend` สำหรับ backend
+1. **Follow ONLY the assigned `docs/handoffs/TASK-XXX.md`.**
+   - Do NOT start work on a task whose status is `DRAFT` or `WAITING_APPROVAL` unless the user explicitly instructs you to execute it.
+   - Modify ONLY files listed in the task's `Allowed Files / Scope` section (plus the task's own Handoff Report file `docs/handoffs/reports/TASK-XXX-report.md`, which is always permitted). If another file must be changed, stop and ask the user first.
+   - Do NOT perform opportunistic refactors, rename routes, add npm/Go packages, or touch `app/` (Flutter) unless explicitly requested in the task.
+
+2. **Respect Non-Negotiable Product Invariants:**
+   - **Web-first v1:** Primary client is `web/` (React + TypeScript + Vite). Backend is `backend/` (Go). State/DB layer is `worker/` (Cloudflare Workers + D1).
+   - **No image-generation APIs in v1.**
+   - **R2V only (Higgsfield Happy Wan):** Never fall back to Text-to-Video; always require at least 1 reference image.
+   - **Money in integer satang (THB) only:** Never use floating-point math for money. Never hardcode mock wallet balances in production flows; wallet balance and cost estimates are backend-authoritative.
+   - **Single CTA on Creative Preview:** `"ยืนยันและเริ่ม Generate"` (no separate approve-then-generate two-step button flow).
+   - **Component isolation:** Editing one creative component must never silently overwrite other components.
+   - **Supported URLs in v1:** `https://shopee.co.th/` and `https://s.shopee.co.th/` only. Never fabricate product facts.
+   - **Face consent required** for uploaded character photos; Character-only asset library; no analytics/conversion tracking in v1.
+   - **No secrets in code or logs.**
+
+3. **Code Quality & Verification:**
+   - Write real, typed, compilable code (no placeholders, no `any` leaks, no silent `catch {}` swallowing critical backend errors).
+   - Add or update unit/component tests required by the task's Acceptance Criteria.
+   - Run the verification commands specified in `TASK-XXX.md` (`npm test`, `npm run typecheck`, `npm run build`, `CGO_ENABLED=0 go test ./...`, `go vet ./...`, etc.).
+   - Never claim tests pass unless you actually ran them and observed them pass.
+
+4. **Required Completion Report (Write to Repo):**
+   When finishing a task, write the complete Handoff Report directly into **`docs/handoffs/reports/TASK-XXX-report.md`** (create the directory if needed; use status **`READY_FOR_TEST` / "พร้อมให้ test"** or `BLOCKED` — never claim "เสร็จแล้ว" before actual QA/user testing):
+   - Task ID and status (`READY_FOR_TEST` or `BLOCKED`)
+   - Exact files created/modified
+   - Commands executed and actual pass/fail output
+   - Any deviations, open risks, or follow-ups for Antigravity QA review
+   Then reply briefly in chat confirming the report path (`docs/handoffs/reports/TASK-XXX-report.md`) so the user can notify Antigravity to read it directly from the repo.

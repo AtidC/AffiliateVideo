@@ -11,6 +11,10 @@ type CharacterAsset struct {
 	Version   int       `json:"version"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+
+	ConsentVersion    string     `json:"consentVersion,omitempty"`
+	ConsentAcceptedAt time.Time  `json:"consentAcceptedAt,omitempty"`
+	DeletedAt         *time.Time `json:"deletedAt,omitempty"`
 }
 
 type FaceConsent struct {

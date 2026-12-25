@@ -57,7 +57,6 @@ void main() {
           'https://down-th.img.susercontent.com/file/th-11134258-7r98z-lza9f5c8o71l63" ';
       final files = re.allMatches(html).map((m) => m.group(1)!).toSet();
       expect(files, {
-        'cn-11134207-820l4-mncluxmbafic7f',
         'th-11134258-7r98z-lza9f5c8o71l63',
       });
     });

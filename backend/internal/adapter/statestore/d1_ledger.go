@@ -11,9 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/AtidC/AffiliateVideo/backend/internal/platform/logger"
 
 	"github.com/AtidC/AffiliateVideo/backend/internal/domain"
 )
@@ -56,11 +59,13 @@ func (l *D1Ledger) client() *http.Client {
 
 func (l *D1Ledger) do(ctx context.Context, method, path string, body any) ([]byte, error) {
 	var rd io.Reader
+	var reqBytes []byte
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return nil, err
 		}
+		reqBytes = b
 		rd = bytes.NewReader(b)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, l.BaseURL+path, rd)
@@ -71,15 +76,50 @@ func (l *D1Ledger) do(ctx context.Context, method, path string, body any) ([]byt
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := l.client().Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrStateUnavailable, err)
+	startedAt := time.Now()
+	resp, callErr := l.client().Do(req)
+	elapsedMs := time.Since(startedAt).Milliseconds()
+	if callErr != nil {
+		logger.LogIO(ctx, logger.IOEvent{
+			Target:    "worker_state",
+			Method:    method,
+			URL:       l.BaseURL + path,
+			ElapsedMs: elapsedMs,
+			Input:     reqBytes,
+			Err:       fmt.Errorf("%w: %v", ErrStateUnavailable, callErr),
+		})
+		return nil, fmt.Errorf("%w: %v", ErrStateUnavailable, callErr)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
+		logger.LogIO(ctx, logger.IOEvent{
+			Target:    "worker_state",
+			Method:    method,
+			URL:       l.BaseURL + path,
+			Status:    resp.StatusCode,
+			ElapsedMs: elapsedMs,
+			Input:     reqBytes,
+			Err:       err,
+		})
 		return nil, err
 	}
+	// A 404 on GET /wallet is expected for users who have never topped up;
+	// log it as INFO instead of ERROR.
+	level := slog.LevelInfo
+	if resp.StatusCode >= 400 && !(method == http.MethodGet && resp.StatusCode == http.StatusNotFound) {
+		level = slog.LevelError
+	}
+	logger.LogIO(ctx, logger.IOEvent{
+		Target:    "worker_state",
+		Method:    method,
+		URL:       l.BaseURL + path,
+		Status:    resp.StatusCode,
+		ElapsedMs: elapsedMs,
+		Input:     reqBytes,
+		Output:    raw,
+		Level:     &level,
+	})
 	if resp.StatusCode >= 400 {
 		var e struct {
 			Error struct {
