@@ -5,7 +5,7 @@ import { EmptyState } from '../../shared/ui';
 import { ErrorState } from '../../shared/ui';
 import { Icon } from '../../shared/ui';
 import { LoadingState } from '../../shared/ui';
-import { uploadImageViaPresignedUrl } from '../product_input/uploadApi';
+import { uploadImageViaPresignedUrl } from '../create_project/uploadApi';
 import {
   createCharacter,
   deleteCharacter,
@@ -66,14 +66,13 @@ export function CharacterLibraryScreen() {
 
   return (
     <>
-      <div className="app-bar">
-        <h1>ตัวละครของฉัน</h1>
-        <Button variant="primary" size="sm" onClick={() => setShowModal(true)}>
-          <Icon name="plusCircle" size={14} />
-          + เพิ่มตัวละคร
-        </Button>
-      </div>
       <div className="app-content">
+        <div className="row" style={{ justifyContent: 'flex-end', marginBottom: 16 }}>
+          <Button variant="primary" size="sm" onClick={() => setShowModal(true)}>
+            <Icon name="plusCircle" size={14} />
+            + เพิ่มตัวละคร
+          </Button>
+        </div>
         {characters === null && !error && <LoadingState label="กำลังโหลดตัวละคร..." />}
         {error && (
           <ErrorState
@@ -153,29 +152,49 @@ function CreateCharacterModal(props: {
 }) {
   const { onClose, onCreated } = props;
   const [name, setName] = useState('');
-  const [sourceUri, setSourceUri] = useState('');
+  const [previewUrl, setPreviewUrl] = useState('');
   const [consentAccepted, setConsentAccepted] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // Deferred upload: keep the selected File locally and only call the upload
+  // API when the user submits. uploadedUrlRef caches the publicUrl so retries
+  // after a transient save error never re-upload the same file.
+  const pendingFileRef = useRef<File | null>(null);
+  const previewUrlRef = useRef('');
+  const uploadedUrlRef = useRef<string | null>(null);
 
-  async function handleFile(file: File | undefined) {
-    if (!file) return;
-    setError(null);
-    setUploading(true);
-    try {
-      setSourceUri(await uploadImageViaPresignedUrl(file, file.type || 'image/jpeg'));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'อัปโหลดรูปไม่สำเร็จ');
-    } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+  function revokePreview() {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = '';
     }
   }
 
+  useEffect(() => {
+    return () => {
+      revokePreview();
+    };
+  }, []);
+
+  function handleFile(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    revokePreview();
+    pendingFileRef.current = file;
+    uploadedUrlRef.current = null;
+    const blobUrl = URL.createObjectURL(file);
+    previewUrlRef.current = blobUrl;
+    setPreviewUrl(blobUrl);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  }
+
   async function handleSave() {
-    const validationError = validateCharacterCreate({ name, sourceUri, consentAccepted });
+    const validationError = validateCharacterCreate({
+      name,
+      sourceUri: previewUrl,
+      consentAccepted,
+    });
     if (validationError !== null) {
       setError(validationError);
       return;
@@ -183,16 +202,35 @@ function CreateCharacterModal(props: {
     setSaving(true);
     setError(null);
     try {
+      let publicUrl = uploadedUrlRef.current;
+      if (!publicUrl) {
+        const file = pendingFileRef.current;
+        if (!file) {
+          setError('กรุณาเลือกรูปใบหน้าก่อนบันทึก');
+          return;
+        }
+        publicUrl = await uploadImageViaPresignedUrl(
+          file,
+          file.type || 'image/jpeg',
+        );
+        uploadedUrlRef.current = publicUrl;
+      }
       onCreated(
         await createCharacter({
           name: name.trim(),
-          sourceUri,
+          sourceUri: publicUrl,
           consentAccepted,
           consentVersion: CHARACTER_CONSENT_VERSION,
         }),
       );
     } catch (e) {
-      setError(e instanceof ApiException ? e.message : 'บันทึกตัวละครไม่สำเร็จ');
+      setError(
+        e instanceof ApiException
+          ? e.message
+          : e instanceof Error
+            ? `อัปโหลดรูปไม่สำเร็จ: ${e.message}`
+            : 'บันทึกตัวละครไม่สำเร็จ',
+      );
     } finally {
       setSaving(false);
     }
@@ -232,14 +270,14 @@ function CreateCharacterModal(props: {
             type="file"
             accept="image/jpeg,image/png,image/webp"
             hidden
-            onChange={(e) => void handleFile(e.target.files?.[0])}
+            onChange={(e) => handleFile(e.target.files?.[0])}
           />
-          {sourceUri && (
-            <img className="character-upload__thumb" src={sourceUri} alt="ตัวอย่างรูปใบหน้า" />
+          {previewUrl && (
+            <img className="character-upload__thumb" src={previewUrl} alt="ตัวอย่างรูปใบหน้า" />
           )}
-          <Button variant="outline" size="sm" loading={uploading} onClick={() => fileInputRef.current?.click()}>
+          <Button variant="outline" size="sm" disabled={saving} onClick={() => fileInputRef.current?.click()}>
             <Icon name="upload" size={14} />
-            {sourceUri ? 'เปลี่ยนรูปใบหน้า' : 'เลือกรูปใบหน้า'}
+            {previewUrl ? 'เปลี่ยนรูปใบหน้า' : 'เลือกรูปใบหน้า'}
           </Button>
         </div>
 

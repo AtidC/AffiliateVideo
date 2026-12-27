@@ -62,6 +62,8 @@ func TestLogIOBasicFields(t *testing.T) {
 	var buf bytes.Buffer
 	ctx := WithRequest(context.Background(), "req-1", newTestLogger(&buf))
 	LogIO(ctx, IOEvent{
+		Source:    "statestore.(*D1Ledger).do",
+		Msg:       "Save project to state store",
 		Target:    "worker_state",
 		Method:    "POST",
 		URL:       "https://worker.test/state/project",
@@ -74,7 +76,7 @@ func TestLogIOBasicFields(t *testing.T) {
 	if err := parseLastLine(buf.String(), &entry); err != nil {
 		t.Fatal(err)
 	}
-	if entry["event"] != "io.call" || entry["requestID"] != "req-1" {
+	if entry["source"] != "statestore.(*D1Ledger).do" || entry["requestID"] != "req-1" {
 		t.Fatalf("entry = %+v", entry)
 	}
 	if entry["target"] != "worker_state" || entry["method"] != "POST" || entry["status"] != float64(201) {
@@ -91,8 +93,12 @@ func TestLogIOBasicFields(t *testing.T) {
 	if !ok || output["ok"] != true {
 		t.Fatalf("output = %+v", entry["output"])
 	}
-	if !strings.Contains(entry["msg"].(string), "I/O worker_state: POST") {
+	if entry["msg"] != "Save project to state store" {
 		t.Fatalf("msg = %q", entry["msg"])
+	}
+	// The event field was replaced by source; it must not come back.
+	if _, ok := entry["event"]; ok {
+		t.Fatalf("event field must be gone: %+v", entry)
 	}
 }
 
@@ -150,6 +156,8 @@ func TestLogIOErrorLevel(t *testing.T) {
 	var buf bytes.Buffer
 	ctx := WithRequest(context.Background(), "req-1", newTestLogger(&buf))
 	LogIO(ctx, IOEvent{
+		Source:    "video.(*HiggsfieldGenerator).Submit",
+		Msg:       "Submit video generation to Higgsfield",
 		Target:    "higgsfield",
 		Method:    "POST",
 		URL:       "https://hf.test/submit",
@@ -166,6 +174,9 @@ func TestLogIOErrorLevel(t *testing.T) {
 	}
 	if entry["error"] != "http 500: provider exploded" {
 		t.Fatalf("error = %+v", entry["error"])
+	}
+	if entry["source"] != "video.(*HiggsfieldGenerator).Submit" {
+		t.Fatalf("source = %+v", entry["source"])
 	}
 }
 

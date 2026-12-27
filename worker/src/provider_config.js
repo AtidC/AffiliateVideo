@@ -41,6 +41,10 @@ export function handleProviderConfig(request, env) {
       frequencyPenalty: env.LLM_FREQUENCY_PENALTY || '',
       presencePenalty: env.LLM_PRESENCE_PENALTY || '',
       temperature: env.LLM_TEMPERATURE || '',
+      stream: env.LLM_STREAM || '',
+      maxThinkingTokens: env.LLM_MAX_THINKING_TOKENS || '',
+      timeoutSeconds: env.LLM_TIMEOUT_SECONDS || '',
+      idleTimeoutSeconds: env.LLM_IDLE_TIMEOUT_SECONDS || '',
     },
     higgsfield: {
       keyId: env.HF_API_KEY_ID || '',

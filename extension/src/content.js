@@ -103,13 +103,31 @@ function extractMedia() {
   return [...mediaByHash.values()];
 }
 
+function isGenericShopeeTitle(title) {
+  const t = (title || '').trim().toLowerCase();
+  return t === '' || t === 'shopee' || t === 'shopee thailand' || t === 'shopee ประเทศไทย';
+}
+
+// Prefer the live product <h1> and current document.title over og:title:
+// Shopee is an SPA, so og:title can stay stuck on the previous product
+// (or a generic page title) after navigating client-side.
+function readLiveProductTitle() {
+  const h1 = document.querySelector('h1')?.textContent?.trim() || '';
+  if (!isGenericShopeeTitle(h1)) {
+    return h1;
+  }
+  const docTitle = document.title.trim();
+  if (!isGenericShopeeTitle(docTitle)) {
+    return docTitle;
+  }
+  return document.querySelector('meta[property="og:title"]')?.content?.trim() || docTitle || h1;
+}
+
 function readSnapshot() {
   const ids = findProductIds(location.href);
   if (!ids) return null;
 
-  const title =
-    document.querySelector('meta[property="og:title"]')?.content?.trim() ||
-    document.title.trim();
+  const title = readLiveProductTitle();
   const description =
     document.querySelector('.UBe8YR')?.textContent?.trim() ||
     document.querySelector('meta[property="og:description"]')?.content?.trim() ||

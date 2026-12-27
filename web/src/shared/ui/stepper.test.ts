@@ -7,20 +7,18 @@ import {
 import { shouldShowBottomNav } from '../AppShell';
 
 describe('getCreationStep', () => {
-  it('maps legacy creation routes to steps 1-4', () => {
+  it('maps canonical creation routes to steps 1-4', () => {
     expect(getCreationStep('/create')).toBe(1);
-    expect(getCreationStep('/creative')).toBe(2);
-    expect(getCreationStep('/progress')).toBe(3);
-    expect(getCreationStep('/result')).toBe(4);
-  });
-
-  it('maps project sub-routes to steps 2-4', () => {
-    expect(getCreationStep('/projects/p1/preview')).toBe(2);
+    expect(getCreationStep('/projects/p1/prompt')).toBe(2);
     expect(getCreationStep('/projects/p1/runs/r1')).toBe(3);
     expect(getCreationStep('/projects/p1/result')).toBe(4);
   });
 
-  it('returns null outside the creation flow', () => {
+  it('returns null for removed legacy flat routes and outside the creation flow', () => {
+    expect(getCreationStep('/creative')).toBeNull();
+    expect(getCreationStep('/progress')).toBeNull();
+    expect(getCreationStep('/result')).toBeNull();
+    expect(getCreationStep('/projects/p1/preview')).toBeNull();
     expect(getCreationStep('/wallet')).toBeNull();
     expect(getCreationStep('/projects')).toBeNull();
     expect(getCreationStep('/characters')).toBeNull();
@@ -50,10 +48,7 @@ describe('shouldShowBottomNav', () => {
   });
 
   it('hides on creation sub-routes', () => {
-    expect(shouldShowBottomNav('/creative')).toBe(false);
-    expect(shouldShowBottomNav('/progress')).toBe(false);
-    expect(shouldShowBottomNav('/result')).toBe(false);
-    expect(shouldShowBottomNav('/projects/p1/preview')).toBe(false);
+    expect(shouldShowBottomNav('/projects/p1/prompt')).toBe(false);
     expect(shouldShowBottomNav('/projects/p1/runs/r1')).toBe(false);
     expect(shouldShowBottomNav('/projects/p1/result')).toBe(false);
   });

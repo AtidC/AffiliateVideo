@@ -48,12 +48,15 @@ func TestRequestLoggingMiddlewareOneLinePerRequest(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[0]), &entry); err != nil {
 		t.Fatalf("log JSON: %v; output=%s", err, logs.String())
 	}
-	if entry["event"] != "http.request" ||
+	if entry["event"] != nil ||
 		entry["requestID"] != requestID ||
 		entry["method"] != http.MethodPost ||
 		entry["path"] != "/v1/test" ||
 		entry["status"] != float64(http.StatusCreated) {
 		t.Fatalf("entry = %+v", entry)
+	}
+	if entry["source"] != "server.requestLoggingMiddleware" {
+		t.Fatalf("source = %+v, want the middleware fallback for unregistered routes", entry["source"])
 	}
 	if entry["input"].(map[string]any)["name"] != "x" {
 		t.Fatalf("input = %+v", entry["input"])
@@ -138,13 +141,18 @@ func TestRequestLoggingDescribesRoutes(t *testing.T) {
 		{http.MethodPost, "/v1/projects", "Create project"},
 		{http.MethodGet, "/v1/projects", "List projects"},
 		{http.MethodGet, "/v1/projects/p1", "Get project"},
-		{http.MethodPost, "/v1/projects/p1/creative-preview", "Generate creative preview"},
-		{http.MethodPost, "/v1/projects/p1/refine", "Refine creative prompt"},
-		{http.MethodPost, "/v1/projects/p1/qa-check", "Run prompt QA check"},
+		{http.MethodPatch, "/v1/projects/p1", "Update project"},
+		{http.MethodPost, "/v1/projects/p1/prompt", "Generate video prompt"},
+		{http.MethodGet, "/v1/projects/p1/prompts/latest", "Get video prompt"},
+		{http.MethodPatch, "/v1/projects/p1/prompt/components/video_prompt", "Edit prompt component"},
+		{http.MethodGet, "/v1/projects/p1/prompt/components", "List prompt components"},
+		{http.MethodPost, "/v1/projects/p1/prompt/refine", "Refine video prompt"},
+		{http.MethodPost, "/v1/projects/p1/prompt/qa-check", "Run prompt QA check"},
 		{http.MethodGet, "/v1/projects/p1/estimate?durationSeconds=5", "Estimate video cost"},
-		{http.MethodPost, "/v1/projects/p1/confirm-and-generate", "Confirm and generate video"},
+		{http.MethodPost, "/v1/projects/p1/generation-runs", "Create generation run"},
+		{http.MethodGet, "/v1/projects/p1/generation-runs", "List project generation runs"},
 		{http.MethodGet, "/v1/generation-runs/run-1", "Get generation run"},
-		{http.MethodPost, "/v1/generation-runs/run-1/poll", "Poll generation run"},
+		{http.MethodPost, "/v1/generation-runs/run-1/sync", "Sync generation run"},
 		{http.MethodPost, "/v1/generation-runs/run-1/scenes/scene-01/retry", "Retry failed scene"},
 		{http.MethodGet, "/v1/characters", "List characters"},
 		{http.MethodPost, "/v1/characters", "Create character"},
@@ -163,6 +171,50 @@ func TestRequestLoggingDescribesRoutes(t *testing.T) {
 		}
 		if entry["msg"] != tc.want {
 			t.Fatalf("%s %s: msg = %q, want %q", tc.method, tc.path, entry["msg"], tc.want)
+		}
+		// source must point at the registered handler, not the middleware
+		// fallback.
+		if entry["source"] == "server.requestLoggingMiddleware" {
+			t.Fatalf("%s %s: source = %q, want the route handler", tc.method, tc.path, entry["source"])
+		}
+		if !strings.HasPrefix(entry["source"].(string), "server.(*Server).") {
+			t.Fatalf("%s %s: source = %q, want a server.(*Server) handler", tc.method, tc.path, entry["source"])
+		}
+	}
+}
+
+func TestRequestLoggingSourcePerRoute(t *testing.T) {
+	for _, tc := range []struct {
+		method, path, want string
+	}{
+		{http.MethodGet, "/healthz", "server.(*Server).routes"},
+		{http.MethodPost, "/v1/projects", "server.(*Server).handleCreateProject"},
+		{http.MethodGet, "/v1/projects/p1", "server.(*Server).handleGetProject"},
+		{http.MethodPatch, "/v1/projects/p1", "server.(*Server).handleUpdateProject"},
+		{http.MethodPost, "/v1/projects/p1/prompt", "server.(*Server).handleGeneratePrompt"},
+		{http.MethodGet, "/v1/projects/p1/prompts/0", "server.(*Server).handleGetPrompt"},
+		{http.MethodPatch, "/v1/projects/p1/prompt/components/overview", "server.(*Server).handleEditPromptComponent"},
+		{http.MethodGet, "/v1/projects/p1/prompt/components", "server.(*Server).handleListPromptComponents"},
+		{http.MethodPost, "/v1/projects/p1/prompt/qa-check", "server.(*Server).handlePromptQACheck"},
+		{http.MethodGet, "/v1/wallet", "server.(*Server).handleGetWallet"},
+		{http.MethodGet, "/v1/wallet/transactions", "server.(*Server).handleWalletTransactions"},
+		{http.MethodPost, "/v1/wallet/topups", "server.(*Server).handleTopup"},
+		{http.MethodPost, "/v1/projects/p1/generation-runs", "server.(*Server).handleCreateGenerationRun"},
+		{http.MethodGet, "/v1/projects/p1/generation-runs", "server.(*Server).handleListProjectRuns"},
+		{http.MethodGet, "/v1/projects/p1/estimate", "server.(*Server).handleEstimate"},
+		{http.MethodGet, "/v1/generation-runs/run-1", "server.(*Server).handleGetRun"},
+		{http.MethodPost, "/v1/generation-runs/run-1/sync", "server.(*Server).handleSyncRun"},
+		{http.MethodPost, "/v1/generation-runs/run-1/scenes/scene-01/retry", "server.(*Server).handleRetryScene"},
+		{http.MethodPost, "/v1/uploads/image", "server.(*Server).handleCreateImageUploadURL"},
+		{http.MethodGet, "/v1/projects", "server.(*Server).handleListProjects"},
+		{http.MethodGet, "/v1/characters", "server.(*Server).handleListCharacters"},
+		{http.MethodPost, "/v1/characters", "server.(*Server).handleCreateCharacter"},
+		{http.MethodGet, "/v1/characters/char-1", "server.(*Server).handleGetCharacter"},
+		{http.MethodPatch, "/v1/characters/char-1", "server.(*Server).handleRenameCharacter"},
+		{http.MethodDelete, "/v1/characters/char-1", "server.(*Server).handleDeleteCharacter"},
+	} {
+		if got := routeSource(tc.method, tc.path); got != tc.want {
+			t.Fatalf("%s %s: source = %q, want %q", tc.method, tc.path, got, tc.want)
 		}
 	}
 }

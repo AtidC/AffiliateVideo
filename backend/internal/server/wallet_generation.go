@@ -122,7 +122,7 @@ type confirmGenerateRequest struct {
 	} `json:"references"`
 }
 
-func (s *Server) handleConfirmAndGenerate(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCreateGenerationRun(w http.ResponseWriter, r *http.Request) {
 	userID := r.Header.Get("X-User-ID")
 	if strings.TrimSpace(userID) == "" {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "X-User-ID header is required")
@@ -134,9 +134,9 @@ func (s *Server) handleConfirmAndGenerate(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
 	}
-	plan, err := s.creative.Plan(projectID, req.PlanRevision)
+	plan, err := s.prompts.Plan(projectID, req.PlanRevision)
 	if err != nil {
-		writeCreativeError(w, r, err)
+		writePromptError(w, r, err)
 		return
 	}
 	// ADR-04 single CTA: a draft plan is approved only after the generation
@@ -144,9 +144,9 @@ func (s *Server) handleConfirmAndGenerate(w http.ResponseWriter, r *http.Request
 	// the caller pins an older revision, reject with a version conflict
 	// instead of approving the wrong revision.
 	if plan.Status != "approved" && req.PlanRevision > 0 {
-		latest, err := s.creative.Plan(projectID, 0)
+		latest, err := s.prompts.Plan(projectID, 0)
 		if err != nil {
-			writeCreativeError(w, r, err)
+			writePromptError(w, r, err)
 			return
 		}
 		if latest.Revision != plan.Revision {
@@ -192,8 +192,8 @@ func (s *Server) handleConfirmAndGenerate(w http.ResponseWriter, r *http.Request
 	// Approve only after the confirm succeeded so a failed confirm (402/422)
 	// leaves the draft editable.
 	if plan.Status != "approved" {
-		if _, err := s.creative.Approve(projectID); err != nil {
-			writeCreativeError(w, r, err)
+		if _, err := s.prompts.Approve(projectID); err != nil {
+			writePromptError(w, r, err)
 			return
 		}
 	}
@@ -223,27 +223,53 @@ func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"run": run, "scenes": scenes})
 }
 
-func (s *Server) handlePollRun(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleListProjectRuns(w http.ResponseWriter, r *http.Request) {
+	userID := r.Header.Get("X-User-ID")
+	if strings.TrimSpace(userID) == "" {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "X-User-ID header is required")
+		return
+	}
+	records, err := s.generation.ListByProject(r.PathValue("id"), userID)
+	if err != nil {
+		writeGenerationError(w, r, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(records))
+	for _, rec := range records {
+		out = append(out, map[string]any{
+			"run":    rec.Run,
+			"scenes": rec.Scenes,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"runs": out})
+}
+
+func (s *Server) handleSyncRun(w http.ResponseWriter, r *http.Request) {
 	userID := r.Header.Get("X-User-ID")
 	if strings.TrimSpace(userID) == "" {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "X-User-ID header is required")
 		return
 	}
 	runID := r.PathValue("id")
-	if owned, err := s.generation.Run(runID); err != nil {
+	owned, err := s.generation.Run(runID)
+	if err != nil {
 		writeGenerationError(w, r, err)
 		return
-	} else if owned.OwnerID != userID {
+	}
+	if owned.OwnerID != userID {
 		writeError(w, http.StatusForbidden, "forbidden", "you do not have access to this run")
 		return
 	}
+	prevStatus := owned.Status
 	run, err := s.generation.Poll(r.Context(), runID)
 	if err != nil {
 		writeGenerationError(w, r, err)
 		return
 	}
-	// Best-effort: reflect the run status on the owning project.
-	s.syncProjectLatest(r.Context(), userID, run.ProjectID, 0, run.ID, projectStatusForRun(run.Status))
+	// Best-effort: reflect the run status on the owning project only when it changed.
+	if run.Status != prevStatus {
+		s.syncProjectLatest(r.Context(), userID, run.ProjectID, 0, run.ID, projectStatusForRun(run.Status))
+	}
 	scenes, _ := s.generation.Scenes(run.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"run": run, "scenes": scenes})
 }

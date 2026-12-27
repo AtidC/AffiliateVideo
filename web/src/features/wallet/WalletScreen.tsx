@@ -111,8 +111,8 @@ export function WalletScreen() {
 
   return (
     <>
-      {returnTo && (
-        <div className="app-bar" style={{ paddingBottom: 0 }}>
+      <div className="app-content">
+        {returnTo && (
           <div
             className="card tight"
             style={{
@@ -121,6 +121,7 @@ export function WalletScreen() {
               alignItems: 'center',
               gap: 8,
               justifyContent: 'space-between',
+              marginBottom: 16,
             }}
           >
             <span className="small">เติมเงินเสร็จแล้ว กลับไปหน้าเดิมได้ทันที</span>
@@ -132,12 +133,7 @@ export function WalletScreen() {
               กลับไปหน้าเดิม
             </button>
           </div>
-        </div>
-      )}
-      <div className="app-bar">
-        <h1>กระเป๋าเงินของฉัน</h1>
-      </div>
-      <div className="app-content">
+        )}
         <div className="wallet-grid">
         <div>
         <div className="card">

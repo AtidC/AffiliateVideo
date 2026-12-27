@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://affiliatevideo.local/contracts/creative-plan.schema.json",
   "title": "CreativePlan",
-  "description": "Versioned creative plan produced by CreativeLLM and shown in Creative Preview. v1 is an idea/plan only: no generated images.",
+  "description": "Versioned creative plan produced by CreativeLLM and shown in Creative Preview. v1 is an idea/plan only: no generated images. schemaVersion 2.0 is the HappyWan-native slim shape: the LLM outputs overview/referenceMappings/objectInventory/shots and the Go backend deterministically assembles videoPrompt (see contracts/provider/happywan-prompt-guide.md). Legacy v1.4 fields (audience, hook, script, cta, rationale, scenes) remain optional so old plans stored in D1 still validate and render.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,22 +11,14 @@
     "productTitle",
     "revision",
     "product",
-    "audience",
-    "concept",
     "character",
     "visualDirection",
-    "hook",
-    "script",
-    "audio",
-    "cta",
-    "rationale",
     "videoPrompt",
-    "scenes",
     "status",
     "createdAt"
   ],
   "properties": {
-    "schemaVersion": { "const": "1.4" },
+    "schemaVersion": { "const": "2.0" },
     "projectId": { "type": "string", "minLength": 1 },
     "productTitle": { "type": "string", "minLength": 1 },
     "revision": { "type": "integer", "minimum": 1 },
@@ -39,19 +31,60 @@
         "unknowns": { "type": "array", "items": { "type": "string" } }
       }
     },
-    "audience": { "type": "string", "minLength": 1 },
-    "concept": { "type": "string", "minLength": 1 },
     "character": { "type": "string", "minLength": 1 },
     "visualDirection": { "type": "string", "minLength": 1 },
-    "hook": { "type": "string", "minLength": 1 },
-    "script": { "type": "string", "minLength": 1 },
-    "audio": { "type": "string", "minLength": 1 },
-    "cta": { "type": "string", "minLength": 1 },
-    "rationale": { "type": "string", "minLength": 1 },
     "videoPrompt": { "type": "string", "minLength": 1 },
-    "scenes": {
+    "status": { "enum": ["draft", "approved"] },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "overview": { "type": "string", "minLength": 1 },
+    "concept": { "type": "string" },
+    "audience": { "type": "string" },
+    "hook": { "type": "string" },
+    "script": { "type": "string" },
+    "audio": { "type": "string" },
+    "cta": { "type": "string" },
+    "rationale": { "type": "string" },
+    "referenceMappings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "retain"],
+        "properties": {
+          "code": { "type": "string", "pattern": "^@Image[0-9]+$" },
+          "role": { "type": "string" },
+          "retain": { "type": "string", "minLength": 1 },
+          "ignore": { "type": "string" }
+        }
+      }
+    },
+    "objectInventory": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "shots": {
       "type": "array",
       "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["index", "startSec", "endSec", "action", "camera"],
+        "properties": {
+          "index": { "type": "integer", "minimum": 1 },
+          "startSec": { "type": "number", "minimum": 0 },
+          "endSec": { "type": "number", "exclusiveMinimum": 0 },
+          "tag": { "type": "string" },
+          "action": { "type": "string", "minLength": 1 },
+          "camera": { "type": "string", "minLength": 1 },
+          "dialogue": { "type": "string" },
+          "audio": { "type": "string" }
+        }
+      }
+    },
+    "targetDurationSeconds": { "type": "integer", "minimum": 2, "maximum": 45 },
+    "referenceCount": { "type": "integer", "minimum": 0 },
+    "scenes": {
+      "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -76,8 +109,6 @@
           "r2vPrompt": { "type": "string", "minLength": 1 }
         }
       }
-    },
-    "status": { "enum": ["draft", "approved"] },
-    "createdAt": { "type": "string", "format": "date-time" }
+    }
   }
 }

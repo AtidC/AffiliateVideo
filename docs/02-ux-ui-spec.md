@@ -72,13 +72,13 @@
   - Top Contextual Bar: ชื่อหน้า + Creation Stepper (เฉพาะเมื่ออยู่ใน flow สร้างวิดีโอ 4 ขั้นตอน)
 - **Mobile / Tablet (`< 1024px`):**
   - Top App Bar: ชื่อหน้า + Wallet Balance Pill มุมขวาบน (กดไปหน้ากระเป๋าเงินได้)
-  - Bottom Navigation Bar (4 แท็บ: `สร้าง`, `โปรเจกต์`, `กระเป๋าเงิน`, `ตัวละคร`) — แสดงในหน้าหลักทั้ง 4 หน้า; เมื่อเข้าหน้าย่อยใน Creation Flow (`/projects/:id/preview`, `/projects/:id/runs/:runId`, `/projects/:id/result`) ซ่อน Bottom Nav เพื่อให้พื้นที่แก่ Sticky Primary CTA เต็มที่และไม่ซ้อนกัน
+  - Bottom Navigation Bar (4 แท็บ: `สร้าง`, `โปรเจกต์`, `กระเป๋าเงิน`, `ตัวละคร`) — แสดงในหน้าหลักทั้ง 4 หน้า; เมื่อเข้าหน้าย่อยใน Creation Flow (`/projects/:id/prompt`, `/projects/:id/runs/:runId`, `/projects/:id/result`) ซ่อน Bottom Nav เพื่อให้พื้นที่แก่ Sticky Primary CTA เต็มที่และไม่ซ้อนกัน
 
 ### Routing Map (URL-First, Reload-Safe)
 | Path | หน้าจอ | Shell Mode |
 |---|---|---|
 | `/create` | Product Input (Default Entry) | Full Shell (Sidebar + Bottom Nav) |
-| `/projects/:projectId/preview` | Creative Preview | Desktop: Sidebar + Stepper / Mobile: Back + Stepper |
+| `/projects/:projectId/prompt` | Video Prompt Studio | Desktop: Sidebar + Stepper / Mobile: Back + Stepper |
 | `/projects/:projectId/runs/:runId` | Generation Progress | Desktop: Sidebar + Stepper / Mobile: Back + Stepper |
 | `/projects/:projectId/result` | Video Result & Receipt | Desktop: Sidebar + Stepper / Mobile: Back + Stepper |
 | `/projects` | Projects List | Full Shell |
@@ -122,7 +122,7 @@
    - *(เป้าหมายของ App คือวิดีโอสั้นแนวตั้งอย่างเดียว — บังคับ `9:16` ไว้ภายในระบบ ไม่ต้องแสดงป้ายหรือแถว `รูปแบบวิดีโอ 9:16` บน UI หน้า `/create`)*
 6. **Sticky Bottom Action Bar / Summary Card:**
    - ปุ่มหลัก: **"สร้าง Video Prompt"** (แสดงสรุปสั้น ๆ โดยไม่แสดงแถว `รูปแบบวิดีโอ 9:16`)
-   - เมื่อกด: อัปโหลดเฉพาะรูปเพิ่มเติมที่ถูกเลือกและรูปใบหน้าที่ยังเป็นไฟล์ local (ถ้ามี) ผ่าน Presigned URL ให้สำเร็จก่อน → สร้าง project → เปลี่ยนเข้าหน้า `/projects/:projectId/preview` ทันทีในสถานะ **AI Thinking / Generating Prompt State**
+   - เมื่อกด: อัปโหลดเฉพาะรูปเพิ่มเติมที่ถูกเลือกและรูปใบหน้าที่ยังเป็นไฟล์ local (ถ้ามี) ผ่าน Presigned URL ให้สำเร็จก่อน → สร้าง project → เปลี่ยนเข้าหน้า `/projects/:projectId/prompt` ทันทีในสถานะ **AI Thinking / Generating Prompt State**
 
 ---
 
@@ -143,7 +143,7 @@
 
 ---
 
-### 4.2 Creative Preview — Structured Happy Wan Video Prompt Studio (`/projects/:projectId/preview`)
+### 4.2 Video Prompt Studio — Structured Happy Wan Video Prompt Studio (`/projects/:projectId/prompt`)
 **เป้าหมาย:** จัดระเบียบ Happy Wan Video Prompt ที่ละเอียดและยาวมาก ให้ผู้ใช้ทั่วไปอ่านเข้าใจได้ใน 10 วินาที แก้บทพูด/ช็อตเฉพาะจุดได้ปลอดภัย และเห็นราคาจริงก่อนกด Generate ครั้งเดียว
 
 **Layout (Desktop `≥ 1024px`: 2-Column — ซ้าย `65%` Prompt Studio / ขวา `35%` Sticky Settings & Cost Panel; Mobile: Single Column โดย Cost Card อยู่ล่างสุดก่อน Sticky CTA):**
@@ -175,7 +175,7 @@
      - `ยอดเงินในกระเป๋า (จริงจาก Backend)` — `฿XXX.XX`
      - `ยอดคงเหลือโดยประมาณหลัง Generate` — `฿XXX.XX` (สีแดงถ้าติดลบ)
    - **Insufficient Balance Banner (ถ้าเงินไม่พอ):**
-     - กล่องเตือนสีส้ม/แดง: `"ยอดเงินไม่พอ ขาดอีก ฿XX.XX"` + ปุ่ม **"เติมเงินแล้วกลับมาหน้านี้"** → พาไป `/wallet?returnTo=/projects/:projectId/preview`
+     - กล่องเตือนสีส้ม/แดง: `"ยอดเงินไม่พอ ขาดอีก ฿XX.XX"` + ปุ่ม **"เติมเงินแล้วกลับมาหน้านี้"** → พาไป `/wallet?returnTo=/projects/:projectId/prompt`
    - **Sticky Primary CTA (Single Confirmation):**
      - ปุ่มหลัก **ปุ่มเดียว** ชื่อ **"ยืนยันและเริ่ม Generate"** (disabled เฉพาะตอนกำลังโหลด, estimate ยังไม่พร้อม, ไม่มี reference image, หรือยอดเงินไม่พอ)
      - **ยกเลิก** ปุ่ม 2 ขั้นตอน ("ยืนยัน Prompt นี้" → "ยืนยันและเริ่ม Generate") ออกทั้งหมด

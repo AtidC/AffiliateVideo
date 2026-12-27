@@ -1,0 +1,373 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { formatSatang } from '../../core/utils/money';
+import { editPromptComponent } from './promptRepository';
+import {
+  parseVideoPromptPlan,
+  emptyVideoPromptPlan,
+  type VideoPromptPlan,
+} from './videoPromptPlan';
+
+interface PromptStudioState {
+  plan: VideoPromptPlan;
+  revision: number;
+  editedComponents: Set<string>;
+  componentVersions: Record<string, number>;
+  history: VideoPromptPlan[];
+  isLoading: boolean;
+  promptError: string | null;
+  progressStep: number;
+  referenceImages: string[];
+  characterImageUrl: string | null;
+  pendingProductTitle: string;
+  durationSeconds: number;
+  resolution: '480p' | '720p';
+}
+
+interface PromptStudioContextValue extends PromptStudioState {
+  canUndo: boolean;
+  loadPlan: (
+    plan: VideoPromptPlan,
+    referenceImages?: string[],
+    characterImageUrl?: string | null,
+  ) => void;
+  setReferenceImages: (images: string[]) => void;
+  editPromptComponent: (key: string, value: string) => Promise<void>;
+  undo: () => void;
+  formattedCost: () => string;
+  formattedRemaining: (walletSatang: number) => string;
+  beginPromptGeneration: (
+    referenceImages: string[],
+    characterImageUrl?: string | null,
+    productTitle?: string,
+  ) => void;
+  setProgressStep: (step: number) => void;
+  completePromptGeneration: (plan: VideoPromptPlan) => void;
+  failPromptGeneration: (error: string) => void;
+  setGenerationSettings: (
+    durationSeconds: number,
+    resolution: '480p' | '720p',
+  ) => void;
+  applyPlanUpdate: (nextPlan: VideoPromptPlan) => void;
+  updatePromptLocal: (rawPrompt: string) => void;
+  registerPromptAbort: (controller: AbortController) => void;
+  cancelPromptGeneration: () => void;
+}
+
+const defaultVersions: Record<string, number> = {
+  concept: 1,
+  audience: 1,
+  character: 1,
+  visual: 1,
+  hook: 1,
+  script: 1,
+  audio: 1,
+  cta: 1,
+};
+
+const PromptStudioContext = createContext<PromptStudioContextValue | null>(
+  null,
+);
+
+export function PromptStudioProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<PromptStudioState>({
+    plan: emptyVideoPromptPlan,
+    revision: 1,
+    editedComponents: new Set(),
+    componentVersions: {},
+    history: [],
+    isLoading: false,
+    promptError: null,
+    progressStep: 0,
+    referenceImages: [],
+    characterImageUrl: null,
+    pendingProductTitle: '',
+    durationSeconds: 15,
+    resolution: '720p',
+  });
+  const previewAbortRef = useRef<AbortController | null>(null);
+
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const loadPlan = useCallback((
+    plan: VideoPromptPlan,
+    referenceImages: string[] = [],
+    characterImageUrl?: string | null,
+  ) => {
+    setState((prev) => ({
+      plan,
+      revision: plan.revision,
+      editedComponents: new Set(),
+      componentVersions: { ...defaultVersions },
+      history: [],
+      isLoading: false,
+      promptError: null,
+      progressStep: 3,
+      referenceImages,
+      characterImageUrl:
+        characterImageUrl !== undefined ? characterImageUrl : prev.characterImageUrl,
+      pendingProductTitle: plan.productTitle,
+      durationSeconds:
+        plan.targetDurationSeconds >= 2 && plan.targetDurationSeconds <= 45
+          ? plan.targetDurationSeconds
+          : 15,
+      resolution: '720p',
+    }));
+  }, []);
+
+  const setReferenceImages = useCallback((images: string[]) => {
+    setState((prev) => ({ ...prev, referenceImages: images }));
+  }, []);
+
+  const beginPromptGeneration = useCallback((
+    referenceImages: string[],
+    characterImageUrl?: string | null,
+    productTitle?: string,
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      isLoading: true,
+      promptError: null,
+      progressStep: 0,
+      referenceImages,
+      characterImageUrl: characterImageUrl ?? null,
+      pendingProductTitle: productTitle ?? '',
+    }));
+  }, []);
+
+  // Registers the AbortController owned by CreateProjectScreen so the cancel
+  // button in AiThinkingView can abort the in-flight generateVideoPrompt request.
+  const registerPromptAbort = useCallback((controller: AbortController) => {
+    previewAbortRef.current = controller;
+  }, []);
+
+  const cancelPromptGeneration = useCallback(() => {
+    previewAbortRef.current?.abort();
+    previewAbortRef.current = null;
+  }, []);
+
+  const setProgressStep = useCallback((step: number) => {
+    setState((prev) => ({ ...prev, progressStep: step }));
+  }, []);
+
+  const completePromptGeneration = useCallback((plan: VideoPromptPlan) => {
+    setState((prev) => ({
+      plan,
+      revision: plan.revision,
+      editedComponents: new Set(),
+      componentVersions: { ...defaultVersions },
+      history: [],
+      isLoading: false,
+      promptError: null,
+      progressStep: 3,
+      referenceImages: prev.referenceImages,
+      characterImageUrl: prev.characterImageUrl,
+      pendingProductTitle: plan.productTitle,
+      durationSeconds:
+        plan.targetDurationSeconds >= 2 && plan.targetDurationSeconds <= 45
+          ? plan.targetDurationSeconds
+          : prev.durationSeconds,
+      resolution: prev.resolution,
+    }));
+  }, []);
+
+  const failPromptGeneration = useCallback((error: string) => {
+    setState((prev) => ({
+      ...prev,
+      isLoading: false,
+      promptError: error,
+      progressStep: 3,
+    }));
+  }, []);
+
+  const setGenerationSettings = useCallback((
+    durationSeconds: number,
+    resolution: '480p' | '720p',
+  ) => {
+    setState((prev) => ({ ...prev, durationSeconds, resolution }));
+  }, []);
+
+  // Pushes the current plan into history so Undo can revert shot edits,
+  // raw prompt saves and AI refine results alike.
+  const applyPlanUpdate = useCallback((nextPlan: VideoPromptPlan) => {
+    setState((prev) => {
+      // Skip the history push when the previous plan is already the same
+      // revision (e.g. the local edit already pushed it) to avoid duplicate
+      // undo entries for a single user action.
+      if (prev.plan.revision === nextPlan.revision && prev.plan.videoPrompt === nextPlan.videoPrompt) {
+        return { ...prev, plan: nextPlan, revision: nextPlan.revision };
+      }
+      return {
+        ...prev,
+        plan: nextPlan,
+        revision: nextPlan.revision,
+        history: [...prev.history, prev.plan],
+      };
+    });
+  }, []);
+
+  // Local-only prompt edit (no backend call). Used by the Raw Prompt editor
+  // so the Structured View re-parses immediately; Undo history is pushed.
+  const updatePromptLocal = useCallback((rawPrompt: string) => {
+    setState((prev) => {
+      const plan = prev.plan;
+      const updated: VideoPromptPlan = { ...plan, videoPrompt: rawPrompt };
+      return {
+        ...prev,
+        plan: updated,
+        history: [...prev.history, plan],
+      };
+    });
+  }, []);
+
+  const editPromptComponentAction = useCallback(async (key: string, value: string) => {
+    const current = stateRef.current;
+    const p = current.plan;
+    if (p.projectId.length > 0) {
+      try {
+        const result = await editPromptComponent({
+          projectId: p.projectId,
+          componentId: key,
+          content: value,
+          expectedVersion: current.componentVersions[key] ?? 1,
+        });
+        const planJson = result.plan as Record<string, unknown> | undefined;
+        const component = result.component as Record<string, unknown> | undefined;
+        if (planJson) {
+          const updated = parseVideoPromptPlan(
+            planJson,
+            p.estimatedCostSatang,
+          );
+          setState((prev) => {
+            const versions = { ...prev.componentVersions };
+            versions[key] =
+              Number(component?.version ?? (versions[key] ?? 1) + 1);
+            return {
+              ...prev,
+              plan: updated,
+              revision: updated.revision,
+              editedComponents: new Set([...prev.editedComponents, key]),
+              componentVersions: versions,
+              history: [...prev.history, prev.plan],
+            };
+          });
+          return;
+        }
+      } catch {
+        // Fall through to the local edit so the UI stays usable offline.
+      }
+    }
+    setState((prev) => {
+      const plan = prev.plan;
+      const updated: VideoPromptPlan = {
+        ...plan,
+        revision: prev.revision + 1,
+        concept: key === 'concept' ? value : plan.concept,
+        audience: key === 'audience' ? value : plan.audience,
+        character: key === 'character' ? value : plan.character,
+        visualDirection: key === 'visual' ? value : plan.visualDirection,
+        hook: key === 'hook' ? value : plan.hook,
+        script: key === 'script' ? value : plan.script,
+        audio: key === 'audio' ? value : plan.audio,
+        cta: key === 'cta' ? value : plan.cta,
+      };
+      const versions = { ...prev.componentVersions };
+      versions[key] = (versions[key] ?? 1) + 1;
+      return {
+        ...prev,
+        plan: updated,
+        revision: prev.revision + 1,
+        editedComponents: new Set([...prev.editedComponents, key]),
+        componentVersions: versions,
+        history: [...prev.history, plan],
+      };
+    });
+  }, []);
+
+  const undo = useCallback(() => {
+    setState((prev) => {
+      if (prev.history.length === 0) return prev;
+      const previous = prev.history[prev.history.length - 1];
+      const versions = { ...prev.componentVersions };
+      for (const key of prev.editedComponents) {
+        const v = versions[key];
+        if (v !== undefined && v > 1) versions[key] = v - 1;
+      }
+      return {
+        ...prev,
+        plan: previous,
+        revision: previous.revision,
+        componentVersions: versions,
+        history: prev.history.slice(0, -1),
+      };
+    });
+  }, []);
+
+  const value = useMemo<PromptStudioContextValue>(() => {
+    return {
+      ...state,
+      canUndo: state.history.length > 0,
+      loadPlan,
+      setReferenceImages,
+      editPromptComponent: editPromptComponentAction,
+      undo,
+      formattedCost: () => formatSatang(state.plan.estimatedCostSatang),
+      formattedRemaining: (walletSatang: number) =>
+        formatSatang(walletSatang - state.plan.estimatedCostSatang),
+      beginPromptGeneration,
+      setProgressStep,
+      completePromptGeneration,
+      failPromptGeneration,
+      setGenerationSettings,
+      applyPlanUpdate,
+      updatePromptLocal,
+      registerPromptAbort,
+      cancelPromptGeneration,
+    };
+  }, [
+    state,
+    loadPlan,
+    setReferenceImages,
+    editPromptComponentAction,
+    undo,
+    beginPromptGeneration,
+    setProgressStep,
+    completePromptGeneration,
+    failPromptGeneration,
+    setGenerationSettings,
+    applyPlanUpdate,
+    updatePromptLocal,
+    registerPromptAbort,
+    cancelPromptGeneration,
+  ]);
+
+  return (
+    <PromptStudioContext.Provider value={value}>
+      {children}
+    </PromptStudioContext.Provider>
+  );
+}
+
+/**
+ * Resolves the product title shown while the AI is thinking. Returns the
+ * trimmed pending title only — never falls back to the mock plan title.
+ */
+export function resolveThinkingProductTitle(pendingProductTitle: string): string {
+  return pendingProductTitle.trim();
+}
+
+export function usePromptStudio(): PromptStudioContextValue {
+  const ctx = useContext(PromptStudioContext);
+  if (!ctx) {
+    throw new Error('usePromptStudio must be used within PromptStudioProvider');
+  }
+  return ctx;
+}

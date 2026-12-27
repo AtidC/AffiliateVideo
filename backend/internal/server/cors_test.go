@@ -8,7 +8,7 @@ import (
 
 func TestCORSPreflightFromLocalhost(t *testing.T) {
 	h := New().Handler()
-	req := httptest.NewRequest(http.MethodOptions, "/v1/projects/p1/creative-preview", nil)
+	req := httptest.NewRequest(http.MethodOptions, "/v1/projects/p1/prompt", nil)
 	req.Header.Set("Origin", "http://localhost:8081")
 	req.Header.Set("Access-Control-Request-Method", "POST")
 	req.Header.Set("Access-Control-Request-Headers", "content-type,x-user-id,x-request-id")

@@ -1,6 +1,7 @@
 package generation
 
 import (
+	"sort"
 	"sync"
 
 	"github.com/AtidC/AffiliateVideo/backend/internal/domain"
@@ -23,6 +24,7 @@ type Store interface {
 	Update(rec RunRecord) error
 	Get(runID string) (RunRecord, error)
 	GetByKey(idempotencyKey string) (RunRecord, error)
+	ListByProject(projectID string) ([]RunRecord, error)
 }
 
 // MemoryStore is the default thread-safe in-memory Store.
@@ -84,4 +86,22 @@ func (m *MemoryStore) GetByKey(idempotencyKey string) (RunRecord, error) {
 		return RunRecord{}, ErrNotFound
 	}
 	return rec, nil
+}
+
+func (m *MemoryStore) ListByProject(projectID string) ([]RunRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]RunRecord, 0)
+	for _, rec := range m.runs {
+		if rec.Run.ProjectID == projectID {
+			out = append(out, rec)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Run.CreatedAt.Equal(out[j].Run.CreatedAt) {
+			return out[i].Run.ID > out[j].Run.ID
+		}
+		return out[i].Run.CreatedAt.After(out[j].Run.CreatedAt)
+	})
+	return out, nil
 }

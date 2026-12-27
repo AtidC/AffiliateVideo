@@ -1,0 +1,80 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "test: backend (go test ./...)",
+			"type": "shell",
+			"command": "make test-backend",
+			"group": "test",
+			"problemMatcher": []
+		},
+		{
+			"label": "test: web (npm test)",
+			"type": "shell",
+			"command": "make test-web",
+			"group": "test",
+			"problemMatcher": []
+		},
+		{
+			"label": "test: worker (node --test)",
+			"type": "shell",
+			"command": "make test-worker",
+			"group": "test",
+			"problemMatcher": []
+		},
+		{
+			"label": "test: all",
+			"type": "shell",
+			"command": "make test",
+			"group": { "kind": "test", "isDefault": true },
+			"problemMatcher": []
+		},
+		{
+			"label": "lint: backend (go vet)",
+			"type": "shell",
+			"command": "make lint-backend",
+			"group": "build",
+			"problemMatcher": []
+		},
+		{
+			"label": "lint: web (typecheck)",
+			"type": "shell",
+			"command": "make lint-web",
+			"group": "build",
+			"problemMatcher": []
+		},
+		{
+			"label": "dev: backend (JSONL log)",
+			"type": "shell",
+			"command": "make dev-backend",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "dev: web (Vite + Brave + Extension)",
+			"type": "shell",
+			"command": "make dev-web",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "evidence: copy backend log",
+			"type": "shell",
+			"command": "make evidence-log",
+			"problemMatcher": []
+		},
+		{
+			"label": "evidence: grep backend log by requestID",
+			"type": "shell",
+			"command": "make evidence-log-grep BACKEND_LOG_REQUEST_ID=${input:requestId}",
+			"problemMatcher": []
+		}
+	],
+	"inputs": [
+		{
+			"id": "requestId",
+			"type": "promptString",
+			"description": "X-Request-ID (UUID) to filter backend JSONL log"
+		}
+	]
+}

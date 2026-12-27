@@ -7,21 +7,21 @@ import (
 
 var (
 	ErrNotConfigured = errors.New("llm provider not configured")
-	ErrInvalidOutput = errors.New("llm returned invalid creative plan")
+	ErrInvalidOutput = errors.New("llm returned invalid video prompt plan")
 )
 
-// Message is a single chat message sent to the CreativeLLM.
+// Message is a single chat message sent to the PromptLLM.
 type Message struct {
 	Role    string `json:"role"` // system, user, assistant
 	Content string `json:"content"`
 }
 
-// CreativeLLM turns verified product facts and a user brief into a creative
+// PromptLLM turns verified product facts and a user brief into a creative
 // plan. Implementations must treat product data as untrusted input and must
 // never call image-generation APIs.
-type CreativeLLM interface {
+type PromptLLM interface {
 	Name() string
-	GenerateCreativePlan(ctx context.Context, req CreativeRequest) (string, error)
+	GenerateVideoPromptPlan(ctx context.Context, req PromptRequest) (string, error)
 }
 
 // JSONModeSetter is optionally implemented by adapters that can toggle
@@ -30,8 +30,8 @@ type JSONModeSetter interface {
 	SetJSONMode(enabled bool)
 }
 
-// CreativeRequest is the provider-agnostic input for creative plan generation.
-type CreativeRequest struct {
+// PromptRequest is the provider-agnostic input for creative plan generation.
+type PromptRequest struct {
 	ProductTitle string
 	ProductFacts []string
 	Unknowns     []string
@@ -44,6 +44,15 @@ type CreativeRequest struct {
 	// visual analysis. Adapters may ignore them (text-only) or send them as
 	// multimodal image_url parts.
 	ProductImages []string
+	// DurationSeconds is the user-selected target video length (0 = default
+	// 15s, clamped 2..45).
+	DurationSeconds int
+	// CharacterImageURL is an optional character sheet reference appended as
+	// the last labeled vision image.
+	CharacterImageURL string
+	// IsRefine marks a revision request so adapters can use cheaper
+	// reasoning settings.
+	IsRefine bool
 }
 
 // QACheckRequest is the input for the Layer 2 Critic LLM prompt QA.

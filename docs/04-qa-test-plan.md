@@ -10,7 +10,7 @@
 
 ไม่มี Task ใดถือว่า `DONE` จนกว่าจะผ่าน **Verification Gate** ครบทุกข้อตามประเภทงาน:
 - **Zero Regression:** Test suite เดิมทั้งหมดต้องผ่าน 100% (ปัจจุบันมี 5 Go tests แตกอยู่ ต้องซ่อมใน `TASK-001` ก่อนทำอย่างอื่น)
-- **Evidence-Based Sign-off:** Copilot ต้องรันคำสั่งทดสอบจริงและแนบผลลัพธ์จริง; Antigravity (QA) จะรีวิว diff และตรวจสอบ Acceptance Criteria ทีละข้อ
+- **Evidence-Based Sign-off:** Copilot รัน command ทดสอบจริง (รองรับผ่าน VS Code Tasks ใน `.vscode/tasks.json` เพื่อให้ live output อยู่ใน Terminal panel), แนบผลจริงลง `TASK-XXX-report.md`, และเก็บหลักฐาน test ชั่วคราว (`screenshot` ทุก step + backend JSONL log ตาม `requestID`) ไว้ที่ `.agent-evidence/` (gitignored ตาม `docs/LOGGING.md` หัวข้อ "Agent evidence workflow") — Antigravity (QA) จะรีวิว `TASK-XXX-report.md`, `.agent-evidence/`, และ `git diff` พร้อมตรวจ Acceptance Criteria ทีละข้อ; หากต้องเก็บหลักฐาน QA ติด repo ถาวรให้ระบุไว้ใน `TASK-XXX.md` เพื่อสรุปลง report หรือ commit เฉพาะ file ที่เลือก
 - **Financial & Product Invariants First:** เงินบาท integer satang, R2V-only, no image-gen, component edit isolation, single CTA, และ face consent ต้องมี Automated Test คุ้มครองเสมอ
 
 ---
@@ -74,12 +74,12 @@
 
 ---
 
-## 4. Baseline Test Status (Updated After TASK-010 — 2026-12-25)
+## 4. Baseline Test Status (Updated After TASK-015 — 2026-12-26)
 
 | Suite | Command | Status ล่าสุด | หมายเหตุ |
 |---|---|---|---|
-| Web Unit Tests | `cd web && npm test` | **PASS** (71/71, 10 files) | `productInputRules.test.ts` เพิ่ม `resolveGalleryImageSrc` (รวม 18 tests) |
-| Web Typecheck & Build | `cd web && npm run typecheck && npm run build` | **PASS** | Vite production build clean (579ms) |
-| Backend Go Tests | `cd backend && CGO_ENABLED=0 go test ./... && go vet ./...` | **PASS** | `TASK-010` เพิ่ม `platform/logger`, 1-line `http.request`, 12 `io.call` sites, secret redaction และ fresh `-count=1` QA tests ผ่านทุก package |
-| Worker Tests | `node --test worker/test/*.test.mjs` | **PASS** (21/21) | 5 lookup + 16 state tests (รวม `/state/project(s)`, `/state/character(s)`, soft-delete filtering และ NULL timestamp handling) |
+| Web Unit Tests | `cd web && npm test` | **PASS** (87/87, 10 files) | เพิ่ม tests สำหรับ schema v2.0, duration/character params, HappyWan assembler parser, และ character-slot lint (`TASK-015`) |
+| Web Typecheck & Build | `cd web && npm run typecheck && npm run build` | **PASS** | Vite production build clean |
+| Backend Go Tests | `cd backend && CGO_ENABLED=0 go test ./... && go vet ./...` | **PASS** | ลบ dead `adapter/product` และ `cmd/poc` แล้ว (`TASK-012`); `go test -count=1 ./...` และ `go vet ./...` ผ่าน |
+| Worker Tests | `node --test worker/test/*.test.mjs` | **PASS** (16/16) | เพิ่ม test `GET /provider-config` สำหรับ LLM tuning vars ใหม่ และ token auth (`TASK-014`) |
 | CI Workflows | `.github/workflows/` | **READY** | `web-ci.yml`, `worker-ci.yml`, `backend-ci.yml` configured; verify first run on GitHub Actions after push |

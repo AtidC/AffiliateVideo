@@ -71,14 +71,16 @@ func (g *HiggsfieldGenerator) client() *http.Client {
 	return http.DefaultClient
 }
 
-// doCall performs the request and logs one io.call line with timing and
-// payloads. The Authorization header is never logged.
-func (g *HiggsfieldGenerator) doCall(ctx context.Context, httpReq *http.Request, body []byte) (*http.Response, []byte, error) {
+// doCall performs the request and logs one line with timing and payloads.
+// The Authorization header is never logged.
+func (g *HiggsfieldGenerator) doCall(ctx context.Context, httpReq *http.Request, body []byte, source, msg string) (*http.Response, []byte, error) {
 	startedAt := time.Now()
 	resp, callErr := g.client().Do(httpReq)
 	elapsedMs := time.Since(startedAt).Milliseconds()
 	if callErr != nil {
 		logger.LogIO(ctx, logger.IOEvent{
+			Source:    source,
+			Msg:       msg,
 			Target:    "higgsfield",
 			Method:    httpReq.Method,
 			URL:       httpReq.URL.String(),
@@ -92,6 +94,8 @@ func (g *HiggsfieldGenerator) doCall(ctx context.Context, httpReq *http.Request,
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		logger.LogIO(ctx, logger.IOEvent{
+			Source:    source,
+			Msg:       msg,
 			Target:    "higgsfield",
 			Method:    httpReq.Method,
 			URL:       httpReq.URL.String(),
@@ -103,6 +107,8 @@ func (g *HiggsfieldGenerator) doCall(ctx context.Context, httpReq *http.Request,
 		return nil, nil, err
 	}
 	logger.LogIO(ctx, logger.IOEvent{
+		Source:    source,
+		Msg:       msg,
 		Target:    "higgsfield",
 		Method:    httpReq.Method,
 		URL:       httpReq.URL.String(),
@@ -210,7 +216,7 @@ func (g *HiggsfieldGenerator) Submit(ctx context.Context, req SceneRequest) (*Jo
 	if req.IdempotencyKey != "" {
 		httpReq.Header.Set("Idempotency-Key", req.IdempotencyKey)
 	}
-	resp, raw, err := g.doCall(ctx, httpReq, body)
+	resp, raw, err := g.doCall(ctx, httpReq, body, "video.(*HiggsfieldGenerator).Submit", "Submit video generation to Higgsfield")
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +251,7 @@ func (g *HiggsfieldGenerator) Poll(ctx context.Context, providerJobID string) (*
 		return nil, err
 	}
 	httpReq.Header.Set("Authorization", g.authHeader())
-	resp, raw, err := g.doCall(ctx, httpReq, nil)
+	resp, raw, err := g.doCall(ctx, httpReq, nil, "video.(*HiggsfieldGenerator).Poll", "Poll video generation status")
 	if err != nil {
 		return nil, err
 	}
@@ -259,13 +265,41 @@ func (g *HiggsfieldGenerator) Poll(ctx context.Context, providerJobID string) (*
 	job := &Job{
 		ProviderJobID: providerJobID,
 		Status:        mapHiggsfieldStatus(parsed.Status),
-		ErrorMessage:  parsed.Error,
+		ErrorMessage:  formatHiggsfieldFailure(parsed.Status, parsed.Error, parsed.Detail),
 		UpdatedAt:     time.Now(),
 	}
 	if parsed.Video != nil {
 		job.OutputURL = parsed.Video.URL
 	}
 	return job, nil
+}
+
+// formatHiggsfieldFailure preserves actionable failure reasons across
+// terminal provider states (nsfw, canceled, failed), including empty error bodies.
+func formatHiggsfieldFailure(status, errMsg, detail string) string {
+	raw := strings.TrimSpace(errMsg)
+	if raw == "" {
+		raw = strings.TrimSpace(detail)
+	}
+	switch status {
+	case "nsfw":
+		if raw != "" {
+			return "nsfw: " + raw
+		}
+		return "nsfw: เนื้อหาหรือรูปภาพไม่ผ่านเกณฑ์ความปลอดภัย (NSFW)"
+	case "canceled":
+		if raw != "" {
+			return "canceled: " + raw
+		}
+		return "canceled: คำขอสร้างวิดีโอถูกยกเลิกโดยผู้ให้บริการ"
+	case "failed":
+		if raw != "" {
+			return raw
+		}
+		return "failed: ระบบสร้างวิดีโอไม่สามารถประมวลผลคำขอนี้ได้"
+	default:
+		return raw
+	}
 }
 
 // mapHiggsfieldStatus maps Higgsfield request states to the internal job

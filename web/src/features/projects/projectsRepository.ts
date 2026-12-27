@@ -62,3 +62,12 @@ export async function listProjects(
 export async function getProject(id: string, signal?: AbortSignal): Promise<ProjectSummary> {
   return api.get<ProjectSummary>(`/v1/projects/${encodeURIComponent(id)}`, signal);
 }
+
+export async function updateProjectReferences(
+  id: string,
+  referenceImages: string[],
+): Promise<ProjectSummary> {
+  return api.patch<ProjectSummary>(`/v1/projects/${encodeURIComponent(id)}`, {
+    referenceImages,
+  });
+}

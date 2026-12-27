@@ -127,22 +127,58 @@ func TestHiggsfieldHappyWanSupports45Seconds(t *testing.T) {
 }
 
 func TestHiggsfieldPollMapsFailure(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":     "nsfw",
-			"request_id": "req-9",
-			"error":      "content rejected",
-		})
-	}))
-	defer srv.Close()
-	g := NewHiggsfieldGenerator("id", "secret")
-	g.BaseURL = srv.URL
-	job, err := g.Poll(context.Background(), "req-9")
-	if err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		name    string
+		payload map[string]any
+		wantErr string
+	}{
+		{
+			name:    "nsfw with error",
+			payload: map[string]any{"status": "nsfw", "request_id": "req-1", "error": "content rejected"},
+			wantErr: "nsfw: content rejected",
+		},
+		{
+			name:    "nsfw without error",
+			payload: map[string]any{"status": "nsfw", "request_id": "req-2"},
+			wantErr: "nsfw: เนื้อหาหรือรูปภาพไม่ผ่านเกณฑ์ความปลอดภัย (NSFW)",
+		},
+		{
+			name:    "failed with error",
+			payload: map[string]any{"status": "failed", "request_id": "req-3", "error": "gpu timeout"},
+			wantErr: "gpu timeout",
+		},
+		{
+			name:    "failed without error",
+			payload: map[string]any{"status": "failed", "request_id": "req-4"},
+			wantErr: "failed: ระบบสร้างวิดีโอไม่สามารถประมวลผลคำขอนี้ได้",
+		},
+		{
+			name:    "canceled with detail",
+			payload: map[string]any{"status": "canceled", "request_id": "req-5", "detail": "user canceled"},
+			wantErr: "canceled: user canceled",
+		},
+		{
+			name:    "canceled without error",
+			payload: map[string]any{"status": "canceled", "request_id": "req-6"},
+			wantErr: "canceled: คำขอสร้างวิดีโอถูกยกเลิกโดยผู้ให้บริการ",
+		},
 	}
-	if job.Status != "failed" || job.ErrorMessage != "content rejected" {
-		t.Fatalf("job = %+v", job)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(tc.payload)
+			}))
+			defer srv.Close()
+			g := NewHiggsfieldGenerator("id", "secret")
+			g.BaseURL = srv.URL
+			job, err := g.Poll(context.Background(), tc.payload["request_id"].(string))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if job.Status != "failed" || job.ErrorMessage != tc.wantErr {
+				t.Fatalf("job = %+v, want status=failed error=%q", job, tc.wantErr)
+			}
+		})
 	}
 }
 

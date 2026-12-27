@@ -80,6 +80,29 @@ func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, p)
 }
 
+type updateProjectRequest struct {
+	ReferenceImages []string `json:"referenceImages"`
+}
+
+func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
+	userID := r.Header.Get("X-User-ID")
+	if strings.TrimSpace(userID) == "" {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "X-User-ID header is required")
+		return
+	}
+	var req updateProjectRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	p, err := s.projects.UpdateReferences(r.Context(), userID, r.PathValue("id"), req.ReferenceImages)
+	if err != nil {
+		writeProjectError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
 func writeProjectError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, project.ErrNotFound):

@@ -1,6 +1,6 @@
 // Cloudflare Worker: app-state API over D1 for the Go backend.
 // The Go backend performs all wallet/plan/run/project/character reads and
-// writes through these endpoints; Flutter never touches D1.
+// writes through these endpoints; Web clients never touch D1.
 //
 // Auth: X-State-Token header must match env.STATE_TOKEN (required).
 //

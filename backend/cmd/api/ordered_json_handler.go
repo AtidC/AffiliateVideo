@@ -51,6 +51,7 @@ func (h *orderedJSONHandler) Handle(ctx context.Context, record slog.Record) err
 		slog.TimeKey,
 		slog.LevelKey,
 		"requestID",
+		"source",
 		slog.MessageKey,
 	} {
 		raw, ok := fields[key]

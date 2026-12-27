@@ -6,7 +6,6 @@ package logger
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"sync"
 )
@@ -93,6 +92,13 @@ func RecordedError(ctx context.Context) string {
 
 // IOEvent describes one outbound web service / I/O call.
 type IOEvent struct {
+	// Source identifies the emitting code location as
+	// "package.(*Type).Function" (e.g. "statestore.(*D1Ledger).do").
+	Source string
+	// Msg is a short human-readable description of what the call does
+	// (e.g. "Save project to state store"). Method, URL and target are
+	// logged as separate fields, so they must not be repeated here.
+	Msg          string
 	Target       string
 	Method       string
 	URL          string
@@ -109,11 +115,13 @@ type IOEvent struct {
 	Level *slog.Level
 }
 
-// LogIO writes one structured `event: "io.call"` line for an outbound call.
+// LogIO writes one structured line for an outbound call, identified by the
+// `source` field (package/function) instead of a free-form event tag.
 func LogIO(ctx context.Context, ev IOEvent) {
 	l := FromContext(ctx)
-	attrs := []any{
-		"event", "io.call",
+	attrs := []any{}
+	if ev.Source != "" {
+		attrs = append(attrs, "source", ev.Source)
 	}
 	if id := RequestID(ctx); id != "" {
 		attrs = append(attrs, "requestID", id)
@@ -139,7 +147,10 @@ func LogIO(ctx context.Context, ev IOEvent) {
 	if ev.Level != nil {
 		level = *ev.Level
 	}
-	msg := fmt.Sprintf("I/O %s: %s %s", ev.Target, ev.Method, ev.URL)
+	msg := ev.Msg
+	if msg == "" {
+		msg = "Outbound service call"
+	}
 	if ev.Err != nil {
 		attrs = append(attrs, "error", ev.Err.Error())
 		// Default to ERROR for failures unless the caller explicitly marked

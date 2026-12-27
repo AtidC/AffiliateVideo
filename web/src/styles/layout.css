@@ -297,6 +297,15 @@
     padding: 20px;
     background: var(--color-surface);
     border-right: 1px solid var(--color-border);
+    transition: width 0.18s ease, padding 0.18s ease;
+  }
+
+  .shell-sidebar__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 24px;
   }
 
   .shell-sidebar__brand {
@@ -304,7 +313,107 @@
     align-items: center;
     gap: 10px;
     padding: 0 6px;
-    margin-bottom: 24px;
+    min-width: 0;
+  }
+
+  .shell-sidebar__brand-text {
+    min-width: 0;
+  }
+
+  .shell-sidebar__toggle {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.85rem;
+    height: 1.85rem;
+    border-radius: 8px;
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+    color: var(--color-text-secondary);
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .shell-sidebar__toggle:hover {
+    background: var(--color-surface-subtle);
+    color: var(--color-primary);
+  }
+
+  .shell-wallet-mini {
+    display: none;
+    position: relative;
+    align-items: center;
+    justify-content: center;
+    width: var(--touch-min);
+    height: var(--touch-min);
+    border-radius: 12px;
+    border: 1px solid var(--color-border);
+    background: var(--color-surface-subtle);
+    color: var(--color-primary);
+  }
+
+  .shell-wallet-mini:hover {
+    background: var(--color-primary-soft);
+    border-color: #BFD8C6;
+  }
+
+  .shell-wallet-mini__dot {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--color-success);
+  }
+
+  /* Collapsed sidebar (auto on 1024px–1652px, or manually toggled) */
+  .shell-sidebar--collapsed {
+    width: 4.5rem;
+    padding: 16px 10px;
+    align-items: center;
+  }
+
+  .shell-sidebar--collapsed .shell-sidebar__top {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .shell-sidebar--collapsed .shell-sidebar__head {
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+
+  .shell-sidebar--collapsed .shell-sidebar__brand {
+    padding: 0;
+  }
+
+  .shell-sidebar--collapsed .shell-sidebar__brand-text,
+  .shell-sidebar--collapsed .shell-sidebar__label,
+  .shell-sidebar--collapsed .shell-wallet-card {
+    display: none;
+  }
+
+  .shell-sidebar--collapsed .shell-sidebar__nav {
+    width: 100%;
+    align-items: center;
+  }
+
+  .shell-sidebar--collapsed .shell-sidebar__link {
+    justify-content: center;
+    width: var(--touch-min);
+    padding: 0;
+  }
+
+  .shell-sidebar--collapsed .shell-wallet-mini {
+    display: inline-flex;
+  }
+
+  .shell--sidebar-collapsed .shell-wallet-pill {
+    display: inline-flex;
   }
 
   .shell-sidebar__logo {

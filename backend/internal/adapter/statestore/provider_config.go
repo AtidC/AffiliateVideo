@@ -28,6 +28,15 @@ type ProviderConfig struct {
 		FrequencyPenalty    *float64
 		PresencePenalty     *float64
 		Temperature         *float64
+		// Stream: "false"/"0" disables SSE streaming; empty keeps the
+		// adapter default (true).
+		Stream string
+		// MaxThinkingTokens caps reasoning tokens (0 = not configured).
+		MaxThinkingTokens int
+		// TimeoutSeconds / IdleTimeoutSeconds override per-call timeouts
+		// (0 = not configured).
+		TimeoutSeconds     int
+		IdleTimeoutSeconds int
 	}
 	Higgsfield struct {
 		KeyID     string
@@ -46,6 +55,10 @@ type providerConfigResponse struct {
 		FrequencyPenalty    string `json:"frequencyPenalty"`
 		PresencePenalty     string `json:"presencePenalty"`
 		Temperature         string `json:"temperature"`
+		Stream              string `json:"stream"`
+		MaxThinkingTokens   string `json:"maxThinkingTokens"`
+		TimeoutSeconds      string `json:"timeoutSeconds"`
+		IdleTimeoutSeconds  string `json:"idleTimeoutSeconds"`
 	} `json:"llm"`
 	Higgsfield struct {
 		KeyID     string `json:"keyId"`
@@ -71,6 +84,8 @@ func FetchProviderConfig(ctx context.Context, stateBaseURL, stateToken string) (
 	elapsedMs := time.Since(startedAt).Milliseconds()
 	if callErr != nil {
 		logger.LogIO(ctx, logger.IOEvent{
+			Source:    "statestore.FetchProviderConfig",
+			Msg:       "Read provider config from worker",
 			Target:    "worker_config",
 			Method:    http.MethodGet,
 			URL:       url,
@@ -83,6 +98,8 @@ func FetchProviderConfig(ctx context.Context, stateBaseURL, stateToken string) (
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		logger.LogIO(ctx, logger.IOEvent{
+			Source:    "statestore.FetchProviderConfig",
+			Msg:       "Read provider config from worker",
 			Target:    "worker_config",
 			Method:    http.MethodGet,
 			URL:       url,
@@ -94,6 +111,8 @@ func FetchProviderConfig(ctx context.Context, stateBaseURL, stateToken string) (
 	}
 	// The response carries provider API keys: never log it.
 	logger.LogIO(ctx, logger.IOEvent{
+		Source:       "statestore.FetchProviderConfig",
+		Msg:          "Read provider config from worker",
 		Target:       "worker_config",
 		Method:       http.MethodGet,
 		URL:          url,
@@ -117,6 +136,16 @@ func FetchProviderConfig(ctx context.Context, stateBaseURL, stateToken string) (
 	if n, err := strconv.Atoi(parsed.LLM.MaxCompletionTokens); err == nil && n > 0 {
 		cfg.LLM.MaxCompletionTokens = n
 	}
+	if n, err := strconv.Atoi(parsed.LLM.MaxThinkingTokens); err == nil && n > 0 {
+		cfg.LLM.MaxThinkingTokens = n
+	}
+	if n, err := strconv.Atoi(parsed.LLM.TimeoutSeconds); err == nil && n > 0 {
+		cfg.LLM.TimeoutSeconds = n
+	}
+	if n, err := strconv.Atoi(parsed.LLM.IdleTimeoutSeconds); err == nil && n > 0 {
+		cfg.LLM.IdleTimeoutSeconds = n
+	}
+	cfg.LLM.Stream = parsed.LLM.Stream
 	if v, err := strconv.ParseFloat(parsed.LLM.FrequencyPenalty, 64); err == nil {
 		cfg.LLM.FrequencyPenalty = &v
 	}

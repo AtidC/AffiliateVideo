@@ -39,7 +39,7 @@ async function request<T>(
       throw error;
     }
     throw new ApiException(
-      'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจสอบว่า backend ทำงานอยู่',
+      'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาลองใหม่อีกครั้ง',
     );
   }
 

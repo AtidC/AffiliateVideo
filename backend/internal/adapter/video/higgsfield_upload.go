@@ -63,7 +63,7 @@ func (g *HiggsfieldGenerator) CreateUploadURL(ctx context.Context, contentType s
 	}
 	httpReq.Header.Set("Authorization", g.authHeader())
 	httpReq.Header.Set("Content-Type", "application/json")
-	resp, raw, err := g.doCall(ctx, httpReq, body)
+	resp, raw, err := g.doCall(ctx, httpReq, body, "video.(*HiggsfieldGenerator).CreateUploadURL", "Create upload URL at Higgsfield")
 	if err != nil {
 		return nil, err
 	}

@@ -104,27 +104,7 @@ a {
 .app-content {
   flex: 1;
   width: 100%;
-  padding: 0 var(--content-pad) 24px;
-}
-
-.app-bar {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 14px var(--content-pad) 10px;
-  background: rgba(247, 246, 241, 0.92);
-  backdrop-filter: blur(10px);
-}
-
-.app-bar h1 {
-  font-size: var(--text-lg);
-  font-weight: 600;
-  margin: 0;
-  flex: 1;
+  padding: 1.25rem var(--content-pad) 24px;
 }
 
 .icon-button {
@@ -635,7 +615,8 @@ textarea.text-field {
 }
 
 .progress-track {
-  height: 6px;
+  position: relative;
+  height: 10px;
   border-radius: 999px;
   background: rgba(47, 93, 58, 0.12);
   overflow: hidden;
@@ -645,7 +626,28 @@ textarea.text-field {
   height: 100%;
   background: var(--primary);
   border-radius: 999px;
-  transition: width 0.3s ease;
+  transition: width 0.6s ease;
+}
+
+.progress-fill--active {
+  background: linear-gradient(
+    90deg,
+    var(--primary) 0%,
+    #3d7a4c 45%,
+    #589c68 55%,
+    var(--primary) 100%
+  );
+  background-size: 200% 100%;
+  animation: progress-shimmer 1.8s linear infinite;
+}
+
+@keyframes progress-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
 }
 
 .list-item {

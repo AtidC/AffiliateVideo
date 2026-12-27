@@ -8,6 +8,7 @@ export type IconName =
   | 'x'
   | 'puzzle'
   | 'chevronLeft'
+  | 'chevronRight'
   | 'sparkles'
   | 'refresh'
   | 'copy'
@@ -69,6 +70,7 @@ const paths: Record<IconName, React.ReactNode> = {
     <path d="M9 4a2 2 0 1 1 4 0v1h4a1 1 0 0 1 1 1v4h1a2 2 0 1 1 0 4h-1v4a1 1 0 0 1-1 1h-4v-1a2 2 0 1 0-4 0v1H5a1 1 0 0 1-1-1v-4h1a2 2 0 1 0 0-4H4V6a1 1 0 0 1 1-1h4V4Z" />
   ),
   chevronLeft: <path d="m14 6-6 6 6 6" />,
+  chevronRight: <path d="m10 6 6 6-6 6" />,
   sparkles: (
     <>
       <path d="M12 3.5 13.8 9l5.5 1.8-5.5 1.8L12 18l-1.8-5.4L4.7 10.8 10.2 9 12 3.5Z" />

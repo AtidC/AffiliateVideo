@@ -5,7 +5,7 @@ export interface WalletSummary {
   reservedSatang: number;
 }
 
-export function walletSummaryFromJson(json: Record<string, unknown>): WalletSummary {
+export function parseWalletSummary(json: Record<string, unknown>): WalletSummary {
   return {
     availableSatang: Number(json.available ?? 0),
     reservedSatang: Number(json.reserved ?? 0),
@@ -21,7 +21,7 @@ export function getWallet(): Promise<WalletSummary> {
   if (inFlightWallet !== null) return inFlightWallet;
   const request = api
     .get<Record<string, unknown>>('/v1/wallet')
-    .then(walletSummaryFromJson)
+    .then(parseWalletSummary)
     .finally(() => {
       inFlightWallet = null;
     });
@@ -54,5 +54,5 @@ export async function topup(input: {
     amountSatang: input.amountSatang,
     idempotencyKey: input.idempotencyKey,
   });
-  return walletSummaryFromJson(data);
+  return parseWalletSummary(data);
 }

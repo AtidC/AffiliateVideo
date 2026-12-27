@@ -15,11 +15,8 @@ export type StepStatus = 'done' | 'active' | 'pending';
  */
 export function getCreationStep(pathname: string): number | null {
   if (pathname === '/create') return 1;
-  if (pathname === '/creative') return 2;
-  if (pathname === '/progress') return 3;
-  if (pathname === '/result') return 4;
   if (pathname.startsWith('/projects/')) {
-    if (pathname.includes('/preview')) return 2;
+    if (pathname.includes('/prompt')) return 2;
     if (pathname.includes('/runs/')) return 3;
     if (pathname.includes('/result')) return 4;
     return null;

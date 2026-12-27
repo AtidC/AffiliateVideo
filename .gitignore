@@ -3,6 +3,7 @@
 .idea/
 .vscode/*
 !.vscode/extensions.json
+!.vscode/tasks.json
 
 /data/
 
@@ -27,6 +28,9 @@ backend/coverage.out
 
 # Logs
 *.log
+
+# Agent test evidence (screenshots, copied logs) — local only, read by VS Code agents
+/.agent-evidence/
 
 # Generated Shopee D1 import
 data/shopee/d1_import.sql

@@ -74,6 +74,28 @@ func (s *D1GenerationStore) GetByKey(idempotencyKey string) (generation.RunRecor
 	return s.Get(keyed.ID)
 }
 
+func (s *D1GenerationStore) ListByProject(projectID string) ([]generation.RunRecord, error) {
+	raw, err := s.Ledger.do(context.Background(), http.MethodGet, "/runs?projectId="+url.QueryEscape(projectID), nil)
+	if err != nil {
+		return nil, err
+	}
+	var payload struct {
+		Runs []json.RawMessage `json:"runs"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return nil, err
+	}
+	out := make([]generation.RunRecord, 0, len(payload.Runs))
+	for _, entry := range payload.Runs {
+		rec, err := decodeRunRecord(entry)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, nil
+}
+
 func decodeRunRecord(raw []byte) (generation.RunRecord, error) {
 	var payload struct {
 		Run         domain.GenerationRun     `json:"run"`

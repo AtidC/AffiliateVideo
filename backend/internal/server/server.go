@@ -13,18 +13,18 @@ import (
 
 	"github.com/AtidC/AffiliateVideo/backend/internal/adapter/llm"
 	"github.com/AtidC/AffiliateVideo/backend/internal/adapter/video"
+	"github.com/AtidC/AffiliateVideo/backend/internal/platform/logger"
 	"github.com/AtidC/AffiliateVideo/backend/internal/pricing"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/character"
-	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/creative"
+	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/prompt"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/generation"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/project"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/wallet"
-	"github.com/AtidC/AffiliateVideo/backend/internal/platform/logger"
 )
 
 type Server struct {
 	mux        *http.ServeMux
-	creative   *creative.Service
+	prompts    *prompt.Service
 	ledger     wallet.Store
 	generation *generation.Service
 	uploader   video.Uploader
@@ -36,18 +36,18 @@ type Server struct {
 
 func New() *Server {
 	return NewWithServices(
-		creative.NewService(llm.NewOpenAICompatClient("", "", "")),
+		prompt.NewService(llm.NewOpenAICompatClient("", "", "")),
 		wallet.NewLedger(),
 		video.StubGenerator{},
 		pricing.Config{Version: "dev", THBPerSecond: 700},
 	)
 }
 
-func NewWithCreative(c *creative.Service) *Server {
+func NewWithPrompts(c *prompt.Service) *Server {
 	return NewWithServices(c, wallet.NewLedger(), video.StubGenerator{}, pricing.Config{Version: "dev", THBPerSecond: 700})
 }
 
-func NewWithServices(c *creative.Service, ledger wallet.Store, gen video.Generator, cfg pricing.Config) *Server {
+func NewWithServices(c *prompt.Service, ledger wallet.Store, gen video.Generator, cfg pricing.Config) *Server {
 	return NewWithServicesAndLogger(
 		c,
 		ledger,
@@ -58,7 +58,7 @@ func NewWithServices(c *creative.Service, ledger wallet.Store, gen video.Generat
 }
 
 func NewWithServicesAndLogger(
-	c *creative.Service,
+	c *prompt.Service,
 	ledger wallet.Store,
 	gen video.Generator,
 	cfg pricing.Config,
@@ -71,7 +71,7 @@ func NewWithServicesAndLogger(
 // generation.Service (e.g. backed by a D1 store). Existing constructors keep
 // their behavior for compatibility.
 func NewWithFullServices(
-	c *creative.Service,
+	c *prompt.Service,
 	ledger wallet.Store,
 	gen video.Generator,
 	cfg pricing.Config,
@@ -80,7 +80,7 @@ func NewWithFullServices(
 ) *Server {
 	s := &Server{
 		mux:        http.NewServeMux(),
-		creative:   c,
+		prompts:    c,
 		ledger:     ledger,
 		generation: generationService,
 		logger:     logger,
@@ -113,28 +113,29 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
-	s.mux.HandleFunc("POST /v1/projects/{id}/creative-preview", s.handleCreativePreview)
-	s.mux.HandleFunc("POST /v1/projects/{id}/refine", s.handleRefine)
-	s.mux.HandleFunc("GET /v1/projects/{id}/creative-plans/{revision}", s.handleGetPlan)
-	s.mux.HandleFunc("PATCH /v1/projects/{id}/creative-components/{componentId}", s.handleEditComponent)
-	s.mux.HandleFunc("GET /v1/projects/{id}/creative-components", s.handleListComponents)
-	s.mux.HandleFunc("POST /v1/projects/{id}/approve", s.handleApprove)
-	s.mux.HandleFunc("POST /v1/projects/{id}/qa-check", s.handleQACheck)
+	s.mux.HandleFunc("POST /v1/projects/{id}/prompt", s.handleGeneratePrompt)
+	s.mux.HandleFunc("POST /v1/projects/{id}/prompt/refine", s.handleRefinePrompt)
+	s.mux.HandleFunc("GET /v1/projects/{id}/prompts/{revision}", s.handleGetPrompt)
+	s.mux.HandleFunc("PATCH /v1/projects/{id}/prompt/components/{componentId}", s.handleEditPromptComponent)
+	s.mux.HandleFunc("GET /v1/projects/{id}/prompt/components", s.handleListPromptComponents)
+	s.mux.HandleFunc("POST /v1/projects/{id}/prompt/qa-check", s.handlePromptQACheck)
 
 	s.mux.HandleFunc("GET /v1/wallet", s.handleGetWallet)
 	s.mux.HandleFunc("GET /v1/wallet/transactions", s.handleWalletTransactions)
 	s.mux.HandleFunc("POST /v1/wallet/topups", s.handleTopup)
 
-	s.mux.HandleFunc("POST /v1/projects/{id}/confirm-and-generate", s.handleConfirmAndGenerate)
+	s.mux.HandleFunc("POST /v1/projects/{id}/generation-runs", s.handleCreateGenerationRun)
+	s.mux.HandleFunc("GET /v1/projects/{id}/generation-runs", s.handleListProjectRuns)
 	s.mux.HandleFunc("GET /v1/projects/{id}/estimate", s.handleEstimate)
 	s.mux.HandleFunc("GET /v1/generation-runs/{id}", s.handleGetRun)
-	s.mux.HandleFunc("POST /v1/generation-runs/{id}/poll", s.handlePollRun)
+	s.mux.HandleFunc("POST /v1/generation-runs/{id}/sync", s.handleSyncRun)
 	s.mux.HandleFunc("POST /v1/generation-runs/{id}/scenes/{sceneId}/retry", s.handleRetryScene)
 	s.mux.HandleFunc("POST /v1/uploads/image", s.handleCreateImageUploadURL)
 
 	s.mux.HandleFunc("POST /v1/projects", s.handleCreateProject)
 	s.mux.HandleFunc("GET /v1/projects", s.handleListProjects)
 	s.mux.HandleFunc("GET /v1/projects/{id}", s.handleGetProject)
+	s.mux.HandleFunc("PATCH /v1/projects/{id}", s.handleUpdateProject)
 	s.mux.HandleFunc("GET /v1/characters", s.handleListCharacters)
 	s.mux.HandleFunc("POST /v1/characters", s.handleCreateCharacter)
 	s.mux.HandleFunc("GET /v1/characters/{id}", s.handleGetCharacter)
@@ -170,16 +171,16 @@ func (s *Server) handleCreateImageUploadURL(w http.ResponseWriter, r *http.Reque
 	}
 	upload, err := s.uploader.CreateUploadURL(r.Context(), req.ContentType)
 	if err != nil {
-		if errors.Is(err, video.ErrNotConfigured) {
-			writeError(w, http.StatusServiceUnavailable, "provider_not_configured", "ยังไม่ได้ตั้งค่า Higgsfield (HF_API_KEY_ID/HF_API_KEY_SECRET)")
-			return
-		}
-		if errors.Is(err, video.ErrUnsupported) || errors.Is(err, video.ErrUploadUnsupported) {
-			writeError(w, http.StatusBadRequest, "unsupported_content_type", "ชนิดไฟล์นี้ยังไม่รองรับ")
-			return
-		}
 		logger.RecordError(r.Context(), err)
-		writeError(w, http.StatusBadGateway, "provider_error", "ขอ upload URL จาก provider ไม่สำเร็จ")
+		if errors.Is(err, video.ErrNotConfigured) || errors.Is(err, video.ErrUploadUnsupported) {
+			writeError(w, http.StatusServiceUnavailable, "provider_not_configured", "ยังไม่ได้ตั้งค่า Higgsfield (HF_API_KEY_ID/HF_API_KEY_SECRET) จึงยัง upload รูปไม่ได้")
+			return
+		}
+		if errors.Is(err, video.ErrUnsupported) {
+			writeError(w, http.StatusBadRequest, "unsupported_content_type", "file type is not supported")
+			return
+		}
+		writeError(w, http.StatusBadGateway, "provider_error", "can't get upload URL")
 		return
 	}
 	writeJSON(w, http.StatusOK, upload)
@@ -189,9 +190,9 @@ type qaCheckRequest struct {
 	Revision int `json:"revision"`
 }
 
-// handleQACheck runs the Layer 2 Critic LLM QA for a plan revision.
+// handlePromptQACheck runs the Layer 2 Critic LLM QA for a plan revision.
 // revision 0 (or omitted) uses the latest revision.
-func (s *Server) handleQACheck(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handlePromptQACheck(w http.ResponseWriter, r *http.Request) {
 	var req qaCheckRequest
 	if r.Body != nil {
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
@@ -199,27 +200,29 @@ func (s *Server) handleQACheck(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	report, err := s.creative.CheckPromptQA(r.Context(), r.PathValue("id"), req.Revision)
+	report, err := s.prompts.CheckPromptQA(r.Context(), r.PathValue("id"), req.Revision)
 	if err != nil {
-		writeCreativeError(w, r, err)
+		writePromptError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, report)
 }
 
-type creativePreviewRequest struct {
-	ProductTitle  string   `json:"productTitle"`
-	ProductFacts  []string `json:"productFacts"`
-	Unknowns      []string `json:"unknowns"`
-	Brief         string   `json:"brief"`
-	Format        string   `json:"format"`
-	Character     string   `json:"character"`
-	ProductImages []string `json:"productImages"`
+type generatePromptRequest struct {
+	ProductTitle      string   `json:"productTitle"`
+	ProductFacts      []string `json:"productFacts"`
+	Unknowns          []string `json:"unknowns"`
+	Brief             string   `json:"brief"`
+	Format            string   `json:"format"`
+	Character         string   `json:"character"`
+	ProductImages     []string `json:"productImages"`
+	DurationSeconds   int      `json:"durationSeconds"`
+	CharacterImageURL string   `json:"characterImageUrl"`
 }
 
-func (s *Server) handleCreativePreview(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGeneratePrompt(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("id")
-	var req creativePreviewRequest
+	var req generatePromptRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
@@ -229,17 +232,19 @@ func (s *Server) handleCreativePreview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "productTitle is required")
 		return
 	}
-	plan, err := s.creative.Generate(r.Context(), projectID, llm.CreativeRequest{
-		ProductTitle:  req.ProductTitle,
-		ProductFacts:  req.ProductFacts,
-		Unknowns:      req.Unknowns,
-		Brief:         req.Brief,
-		Format:        req.Format,
-		Character:     req.Character,
-		ProductImages: req.ProductImages,
+	plan, err := s.prompts.Generate(r.Context(), projectID, llm.PromptRequest{
+		ProductTitle:      req.ProductTitle,
+		ProductFacts:      req.ProductFacts,
+		Unknowns:          req.Unknowns,
+		Brief:             req.Brief,
+		Format:            req.Format,
+		Character:         req.Character,
+		ProductImages:     req.ProductImages,
+		DurationSeconds:   req.DurationSeconds,
+		CharacterImageURL: req.CharacterImageURL,
 	})
 	if err != nil {
-		writeCreativeError(w, r, err)
+		writePromptError(w, r, err)
 		return
 	}
 	// Best-effort: keep the project's latest plan revision in sync when the
@@ -249,10 +254,13 @@ func (s *Server) handleCreativePreview(w http.ResponseWriter, r *http.Request) {
 }
 
 type refineRequest struct {
-	Feedback string `json:"feedback"`
+	Feedback          string   `json:"feedback"`
+	ProductImages     []string `json:"productImages"`
+	CharacterImageURL string   `json:"characterImageUrl"`
 }
 
-func (s *Server) handleRefine(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleRefinePrompt(w http.ResponseWriter, r *http.Request) {
+	projectID := r.PathValue("id")
 	var req refineRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
@@ -262,15 +270,16 @@ func (s *Server) handleRefine(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "feedback is required")
 		return
 	}
-	plan, err := s.creative.Refine(r.Context(), r.PathValue("id"), req.Feedback)
+	plan, err := s.prompts.RefineWithMedia(r.Context(), projectID, req.Feedback, req.ProductImages, req.CharacterImageURL)
 	if err != nil {
-		writeCreativeError(w, r, err)
+		writePromptError(w, r, err)
 		return
 	}
+	s.syncProjectLatest(r.Context(), r.Header.Get("X-User-ID"), projectID, plan.Revision, "", "")
 	writeJSON(w, http.StatusOK, plan)
 }
 
-func (s *Server) handleGetPlan(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGetPrompt(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("id")
 	revisionRaw := r.PathValue("revision")
 	// "0" and "latest" both resolve to the latest revision.
@@ -282,9 +291,9 @@ func (s *Server) handleGetPlan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "revision must be a non-negative integer or 'latest'")
 		return
 	}
-	plan, err := s.creative.Plan(projectID, revision)
+	plan, err := s.prompts.Plan(projectID, revision)
 	if err != nil {
-		writeCreativeError(w, r, err)
+		writePromptError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, plan)
@@ -295,7 +304,7 @@ type editComponentRequest struct {
 	ExpectedVersion int    `json:"expectedVersion"`
 }
 
-func (s *Server) handleEditComponent(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleEditPromptComponent(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("id")
 	componentID := r.PathValue("componentId")
 	var req editComponentRequest
@@ -303,48 +312,40 @@ func (s *Server) handleEditComponent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
 	}
-	plan, component, err := s.creative.EditComponent(projectID, componentID, req.Content, req.ExpectedVersion)
+	plan, component, err := s.prompts.EditComponent(projectID, componentID, req.Content, req.ExpectedVersion)
 	if err != nil {
-		writeCreativeError(w, r, err)
+		writePromptError(w, r, err)
 		return
 	}
+	s.syncProjectLatest(r.Context(), r.Header.Get("X-User-ID"), projectID, plan.Revision, "", "")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"plan":      plan,
 		"component": component,
 	})
 }
 
-func (s *Server) handleListComponents(w http.ResponseWriter, r *http.Request) {
-	components, err := s.creative.Components(r.PathValue("id"))
+func (s *Server) handleListPromptComponents(w http.ResponseWriter, r *http.Request) {
+	components, err := s.prompts.Components(r.PathValue("id"))
 	if err != nil {
-		writeCreativeError(w, r, err)
+		writePromptError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"components": components})
 }
 
-func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
-	plan, err := s.creative.Approve(r.PathValue("id"))
-	if err != nil {
-		writeCreativeError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, plan)
-}
-
-func writeCreativeError(w http.ResponseWriter, r *http.Request, err error) {
+func writePromptError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, llm.ErrNotConfigured):
-		writeError(w, http.StatusServiceUnavailable, "provider_not_configured", "creative provider is not configured")
+		writeError(w, http.StatusServiceUnavailable, "provider_not_configured", "prompt provider is not configured")
 	case errors.Is(err, llm.ErrInvalidOutput):
-		writeError(w, http.StatusBadGateway, "invalid_creative_output", "creative provider returned an invalid plan")
-	case errors.Is(err, creative.ErrNotFound):
+		writeError(w, http.StatusBadGateway, "invalid_prompt_output", "prompt provider returned an invalid plan")
+	case errors.Is(err, prompt.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "resource not found")
-	case errors.Is(err, creative.ErrVersionConflict):
+	case errors.Is(err, prompt.ErrVersionConflict):
 		writeError(w, http.StatusConflict, "version_conflict", "component version is stale")
-	case errors.Is(err, creative.ErrInvalidEdit):
+	case errors.Is(err, prompt.ErrInvalidEdit):
 		writeError(w, http.StatusUnprocessableEntity, "invalid_edit", "component edit is not allowed")
-	case errors.Is(err, creative.ErrQANotSupported):
+	case errors.Is(err, prompt.ErrQANotSupported):
 		writeError(w, http.StatusNotImplemented, "qa_not_supported", "LLM adapter does not support prompt QA")
 	default:
 		logger.RecordError(r.Context(), err)

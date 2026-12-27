@@ -39,6 +39,10 @@ export async function createCharacter(input: CreateCharacterInput): Promise<Char
   });
 }
 
+export async function getCharacter(id: string, signal?: AbortSignal): Promise<CharacterAssetView> {
+  return api.get<CharacterAssetView>(`/v1/characters/${encodeURIComponent(id)}`, signal);
+}
+
 export async function renameCharacter(id: string, name: string): Promise<CharacterAssetView> {
   return api.patch<CharacterAssetView>(
     `/v1/characters/${encodeURIComponent(id)}`,

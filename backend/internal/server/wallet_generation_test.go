@@ -9,7 +9,7 @@ import (
 
 	"github.com/AtidC/AffiliateVideo/backend/internal/adapter/video"
 	"github.com/AtidC/AffiliateVideo/backend/internal/pricing"
-	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/creative"
+	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/prompt"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/wallet"
 )
 
@@ -66,7 +66,7 @@ func TestWalletEndpoints(t *testing.T) {
 
 func TestEstimateEndpoint(t *testing.T) {
 	h := NewWithServices(
-		creative.NewService(stubLLM{raw: planJSON}),
+		prompt.NewService(stubLLM{raw: planJSON}),
 		wallet.NewLedger(),
 		video.StubGenerator{},
 		pricing.Config{Version: "test", THBPerSecond: 700},
@@ -96,7 +96,7 @@ func TestConfirmAndGenerateFlow(t *testing.T) {
 	}
 
 	// Create plan.
-	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/creative-preview", "u1", map[string]any{"productTitle": "Serum"}); rec.Code != http.StatusCreated {
+	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/prompt", "u1", map[string]any{"productTitle": "Serum"}); rec.Code != http.StatusCreated {
 		t.Fatalf("preview status = %d", rec.Code)
 	}
 	// ADR-04: a draft plan is approved only after the confirm succeeds. A
@@ -108,7 +108,7 @@ func TestConfirmAndGenerateFlow(t *testing.T) {
 		"resolution":     "720p",
 		"references":     []map[string]string{{"type": "product_image", "url": "https://img.example.com/p.jpg"}},
 	}
-	rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/confirm-and-generate", "u1", confirmBody)
+	rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/generation-runs", "u1", confirmBody)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("draft auto-approve status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -122,7 +122,7 @@ func TestConfirmAndGenerateFlow(t *testing.T) {
 		t.Fatalf("run = %+v", run)
 	}
 	// The plan is now approved.
-	rec = doJSON(t, h, http.MethodGet, "/v1/projects/p1/creative-plans/latest", nil)
+	rec = doJSON(t, h, http.MethodGet, "/v1/projects/p1/prompts/latest", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get latest plan status = %d", rec.Code)
 	}
@@ -134,7 +134,7 @@ func TestConfirmAndGenerateFlow(t *testing.T) {
 		t.Fatalf("plan status = %q, want approved", plan.Status)
 	}
 	// Already-approved plans proceed unchanged (idempotent repeat).
-	rec = doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/confirm-and-generate", "u1", confirmBody)
+	rec = doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/generation-runs", "u1", confirmBody)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("already-approved confirm status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -169,7 +169,7 @@ func TestRunOwnershipGuards(t *testing.T) {
 	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/wallet/topups", "u1", map[string]any{"amountSatang": 50000, "idempotencyKey": "k1"}); rec.Code != http.StatusCreated {
 		t.Fatalf("topup status = %d", rec.Code)
 	}
-	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/creative-preview", "u1", map[string]any{"productTitle": "Serum"}); rec.Code != http.StatusCreated {
+	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/prompt", "u1", map[string]any{"productTitle": "Serum"}); rec.Code != http.StatusCreated {
 		t.Fatalf("preview status = %d", rec.Code)
 	}
 	confirmBody := map[string]any{
@@ -179,7 +179,7 @@ func TestRunOwnershipGuards(t *testing.T) {
 		"resolution":     "720p",
 		"references":     []map[string]string{{"type": "product_image", "url": "https://img.example.com/p.jpg"}},
 	}
-	rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/confirm-and-generate", "u1", confirmBody)
+	rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/generation-runs", "u1", confirmBody)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("confirm status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -192,7 +192,7 @@ func TestRunOwnershipGuards(t *testing.T) {
 	if rec := doJSON(t, h, http.MethodGet, "/v1/generation-runs/"+run.ID, nil); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("get run no user status = %d", rec.Code)
 	}
-	if rec := doJSON(t, h, http.MethodPost, "/v1/generation-runs/"+run.ID+"/poll", nil); rec.Code != http.StatusUnauthorized {
+	if rec := doJSON(t, h, http.MethodPost, "/v1/generation-runs/"+run.ID+"/sync", nil); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("poll no user status = %d", rec.Code)
 	}
 	if rec := doJSON(t, h, http.MethodPost, "/v1/generation-runs/"+run.ID+"/scenes/scene-01/retry", nil); rec.Code != http.StatusUnauthorized {
@@ -207,7 +207,7 @@ func TestRunOwnershipGuards(t *testing.T) {
 	if rec := doJSONWithUser(t, h, http.MethodGet, "/v1/generation-runs/"+run.ID, "u2", nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("get run cross-owner status = %d body=%s", rec.Code, rec.Body.String())
 	}
-	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/generation-runs/"+run.ID+"/poll", "u2", nil); rec.Code != http.StatusForbidden {
+	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/generation-runs/"+run.ID+"/sync", "u2", nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("poll cross-owner status = %d", rec.Code)
 	}
 	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/generation-runs/"+run.ID+"/scenes/scene-01/retry", "u2", nil); rec.Code != http.StatusForbidden {
@@ -227,7 +227,7 @@ func TestConfirmAndGenerateQuotaViolation(t *testing.T) {
 	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/wallet/topups", "u1", map[string]any{"amountSatang": 50000, "idempotencyKey": "k1"}); rec.Code != http.StatusCreated {
 		t.Fatalf("topup status = %d", rec.Code)
 	}
-	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/creative-preview", "u1", map[string]any{"productTitle": "Serum"}); rec.Code != http.StatusCreated {
+	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/prompt", "u1", map[string]any{"productTitle": "Serum"}); rec.Code != http.StatusCreated {
 		t.Fatalf("preview status = %d", rec.Code)
 	}
 
@@ -235,7 +235,7 @@ func TestConfirmAndGenerateQuotaViolation(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		refs = append(refs, map[string]string{"type": "product_image", "url": "https://img.example.com/p.jpg"})
 	}
-	rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/confirm-and-generate", "u1", map[string]any{
+	rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/generation-runs", "u1", map[string]any{
 		"planRevision": 1, "idempotencyKey": "quota-50", "aspectRatio": "9:16",
 		"resolution": "720p", "references": refs,
 	})
@@ -243,7 +243,7 @@ func TestConfirmAndGenerateQuotaViolation(t *testing.T) {
 		t.Fatalf("50 product images status = %d body=%s", rec.Code, rec.Body.String())
 	}
 
-	rec = doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/confirm-and-generate", "u1", map[string]any{
+	rec = doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/generation-runs", "u1", map[string]any{
 		"planRevision": 1, "idempotencyKey": "quota-zero", "aspectRatio": "9:16",
 		"resolution": "720p", "references": []map[string]string{},
 	})
@@ -251,7 +251,7 @@ func TestConfirmAndGenerateQuotaViolation(t *testing.T) {
 		t.Fatalf("zero product images status = %d body=%s", rec.Code, rec.Body.String())
 	}
 
-	rec = doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/confirm-and-generate", "u1", map[string]any{
+	rec = doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/generation-runs", "u1", map[string]any{
 		"planRevision": 1, "idempotencyKey": "quota-2char", "aspectRatio": "9:16",
 		"resolution": "720p",
 		"references": []map[string]string{
@@ -271,10 +271,10 @@ func TestFailedConfirmKeepsDraftEditable(t *testing.T) {
 
 	// No wallet top-up: confirm must fail with 402 and leave the draft
 	// editable (approve happens only after a successful confirm).
-	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/creative-preview", "u1", map[string]any{"productTitle": "Serum"}); rec.Code != http.StatusCreated {
+	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/prompt", "u1", map[string]any{"productTitle": "Serum"}); rec.Code != http.StatusCreated {
 		t.Fatalf("preview status = %d", rec.Code)
 	}
-	rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/confirm-and-generate", "u1", map[string]any{
+	rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/generation-runs", "u1", map[string]any{
 		"planRevision": 1, "idempotencyKey": "fail-402", "aspectRatio": "9:16",
 		"resolution": "720p",
 		"references": []map[string]string{{"type": "product_image", "url": "https://img.example.com/p.jpg"}},
@@ -282,7 +282,7 @@ func TestFailedConfirmKeepsDraftEditable(t *testing.T) {
 	if rec.Code != http.StatusPaymentRequired {
 		t.Fatalf("insufficient funds status = %d body=%s", rec.Code, rec.Body.String())
 	}
-	rec = doJSON(t, h, http.MethodGet, "/v1/projects/p1/creative-plans/latest", nil)
+	rec = doJSON(t, h, http.MethodGet, "/v1/projects/p1/prompts/latest", nil)
 	var plan struct {
 		Status string `json:"status"`
 	}
@@ -291,7 +291,7 @@ func TestFailedConfirmKeepsDraftEditable(t *testing.T) {
 		t.Fatalf("plan status after 402 = %q, want draft", plan.Status)
 	}
 	// The draft can still be edited.
-	if rec := doJSON(t, h, http.MethodPatch, "/v1/projects/p1/creative-components/concept", map[string]any{
+	if rec := doJSON(t, h, http.MethodPatch, "/v1/projects/p1/prompt/components/concept", map[string]any{
 		"content": "still editable", "expectedVersion": 1,
 	}); rec.Code != http.StatusOK {
 		t.Fatalf("edit after failed confirm status = %d body=%s", rec.Code, rec.Body.String())
@@ -303,17 +303,17 @@ func TestFailedConfirmKeepsDraftEditable(t *testing.T) {
 	if rec := doJSONWithUser(t, h2, http.MethodPost, "/v1/wallet/topups", "u1", map[string]any{"amountSatang": 50000, "idempotencyKey": "k1"}); rec.Code != http.StatusCreated {
 		t.Fatalf("topup status = %d", rec.Code)
 	}
-	if rec := doJSONWithUser(t, h2, http.MethodPost, "/v1/projects/p1/creative-preview", "u1", map[string]any{"productTitle": "Serum"}); rec.Code != http.StatusCreated {
+	if rec := doJSONWithUser(t, h2, http.MethodPost, "/v1/projects/p1/prompt", "u1", map[string]any{"productTitle": "Serum"}); rec.Code != http.StatusCreated {
 		t.Fatalf("preview status = %d", rec.Code)
 	}
-	rec = doJSONWithUser(t, h2, http.MethodPost, "/v1/projects/p1/confirm-and-generate", "u1", map[string]any{
+	rec = doJSONWithUser(t, h2, http.MethodPost, "/v1/projects/p1/generation-runs", "u1", map[string]any{
 		"planRevision": 1, "idempotencyKey": "fail-422", "aspectRatio": "9:16",
 		"resolution": "720p", "references": []map[string]string{},
 	})
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("quota violation status = %d body=%s", rec.Code, rec.Body.String())
 	}
-	rec = doJSON(t, h2, http.MethodGet, "/v1/projects/p1/creative-plans/latest", nil)
+	rec = doJSON(t, h2, http.MethodGet, "/v1/projects/p1/prompts/latest", nil)
 	var plan2 struct {
 		Status string `json:"status"`
 	}
@@ -329,13 +329,13 @@ func TestFailedConfirmKeepsDraftEditable(t *testing.T) {
 	if rec := doJSONWithUser(t, h3, http.MethodPost, "/v1/wallet/topups", "u1", map[string]any{"amountSatang": 50000, "idempotencyKey": "k1"}); rec.Code != http.StatusCreated {
 		t.Fatalf("topup status = %d", rec.Code)
 	}
-	if rec := doJSONWithUser(t, h3, http.MethodPost, "/v1/projects/p1/creative-preview", "u1", map[string]any{"productTitle": "Serum"}); rec.Code != http.StatusCreated {
+	if rec := doJSONWithUser(t, h3, http.MethodPost, "/v1/projects/p1/prompt", "u1", map[string]any{"productTitle": "Serum"}); rec.Code != http.StatusCreated {
 		t.Fatalf("preview status = %d", rec.Code)
 	}
-	if _, _, err := s3.creative.EditComponent("p1", "concept", "rev2", 1); err != nil {
+	if _, _, err := s3.prompts.EditComponent("p1", "concept", "rev2", 1); err != nil {
 		t.Fatal(err)
 	}
-	rec = doJSONWithUser(t, h3, http.MethodPost, "/v1/projects/p1/confirm-and-generate", "u1", map[string]any{
+	rec = doJSONWithUser(t, h3, http.MethodPost, "/v1/projects/p1/generation-runs", "u1", map[string]any{
 		"planRevision": 1, "idempotencyKey": "stale-rev", "aspectRatio": "9:16",
 		"resolution": "720p",
 		"references": []map[string]string{{"type": "product_image", "url": "https://img.example.com/p.jpg"}},
@@ -343,12 +343,35 @@ func TestFailedConfirmKeepsDraftEditable(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("stale revision status = %d body=%s", rec.Code, rec.Body.String())
 	}
-	rec = doJSON(t, h3, http.MethodGet, "/v1/projects/p1/creative-plans/latest", nil)
+	rec = doJSON(t, h3, http.MethodGet, "/v1/projects/p1/prompts/latest", nil)
 	var plan3 struct {
 		Status string `json:"status"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &plan3)
 	if plan3.Status != "draft" {
 		t.Fatalf("plan status after stale revision = %q, want draft", plan3.Status)
+	}
+}
+
+func TestCreateImageUploadURLStubReturns503(t *testing.T) {
+	s := newCreativeServer()
+	h := s.Handler()
+
+	rec := doJSONWithUser(t, h, http.MethodPost, "/v1/uploads/image", "demo-user", map[string]any{
+		"contentType": "image/png",
+	})
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503; body=%s", rec.Code, rec.Body.String())
+	}
+	var errBody struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil {
+		t.Fatal(err)
+	}
+	if errBody.Error.Code != "provider_not_configured" {
+		t.Fatalf("error.code = %q, want provider_not_configured", errBody.Error.Code)
 	}
 }

@@ -115,22 +115,22 @@ web/src/
 │       ├── AppShell.tsx             # Persistent Desktop Sidebar + Mobile BottomNav + Wallet Pill
 │       └── StickyActionBar.tsx
 └── features/
-    ├── product_input/
+    ├── create_project/
     │   ├── api/                     # shopeeClientExtractor, extensionBridge, uploadApi
     │   ├── components/              # ShopeeSyncCard (Waiting/Synced, no URL box), ImagePickerGrid, ClientImageCropper (Canvas ฿0), ImageLightbox, CharacterPicker, ExtensionBanner
     │   ├── hooks/                   # useProductExtraction, useReferenceImages
-    │   └── ProductInputScreen.tsx
-    ├── creative_preview/
-    │   ├── api/                     # creativeRepository.ts
+    │   └── CreateProjectScreen.tsx
+    ├── prompt_studio/
+    │   ├── api/                     # promptRepository.ts
     │   ├── parser/                  # happyWanPromptParser.ts (bidirectional parse/serialize + tests + raw fallback)
     │   ├── lint/                    # promptLint.ts (Layer 1 instant deterministic checks)
     │   ├── components/              # AiThinkingView (4-stage stepper + timer + cancel), PromptModeToggle,
     │   │                            # PromptPreflightQaCard (shared in both modes), ReferenceMappingBar,
     │   │                            # ShotTimeline, ShotEditSheet, RawPromptEditor,
     │   │                            # AiRefineBar (shared in both modes), CostAndConfirmPanel
-    │   ├── model/                   # creativePlan.ts (typed v1.4)
-    │   ├── hooks/                   # useCreativePreviewData (URL-driven + Wallet sync)
-    │   └── CreativePreviewScreen.tsx
+    │   ├── model/                   # videoPromptPlan.ts (typed v2.0 + v1.4 compat)
+    │   ├── hooks/                   # usePromptStudio (URL-driven + Wallet sync)
+    │   └── PromptStudioScreen.tsx
     ├── generation/
     │   ├── api/                     # generationRepository.ts
     │   ├── components/              # OverallProgressCard, SceneStatusCard, RetryConfirmModal
@@ -163,14 +163,14 @@ backend/
 └── internal/
     ├── domain/                      # Pure entities & validation (no HTTP/DB deps)
     │   ├── project.go               # Project summary + latest plan/run pointers
-    │   ├── creative.go              # CreativePlan v1.4 + CreativeComponent
+    │   ├── prompt.go                # VideoPromptPlan v2.0 (v1.4 compat) + PromptComponent
     │   ├── character.go             # CharacterAsset + FaceConsent
     │   ├── generation.go            # GenerationRun + GenerationScene
     │   ├── wallet.go                # WalletBalance + LedgerEntry (Satang)
     │   └── money.go                 # Integer Satang type & invariants
     ├── usecase/
     │   ├── project/                 # CRUD & ownership checks [Phase 4]
-    │   ├── creative/                # Store interface (InMemory + D1) [Phase 4]
+    │   ├── prompt/                  # Store interface (InMemory + D1) [Phase 4]
     │   ├── character/               # Upload/List/Rename/Delete + Consent check [Phase 4]
     │   ├── generation/              # Store interface + Atomic Confirm + Poll + Retry [Phase 0 & 4]
     │   └── wallet/                  # Store interface (InMemory + D1)
@@ -201,16 +201,16 @@ backend/
 | `POST` | `/v1/projects` | Create project (product URL, title, images, brief, character ref) | **To Build (Phase 4)** |
 | `GET` | `/v1/projects` | List owner's projects (search/status filter) | **To Build (Phase 4)** |
 | `GET` | `/v1/projects/{id}` | Get project detail + latest plan revision + latest run ID | **To Build (Phase 4)** |
-| `POST` | `/v1/projects/{id}/creative-preview` | Generate Creative Plan v1.4 via LLM | Implemented (add D1 persistence + owner check) |
-| `POST` | `/v1/projects/{id}/refine` | Refine draft plan with natural-language feedback | Implemented (add D1 persistence + owner check) |
-| `POST` | `/v1/projects/{id}/qa-check` | Layer 2 Critic LLM Physics & Continuity QA (cached per `(projectId, revision)`) | **To Build (Phase 4)** |
-| `GET` | `/v1/projects/{id}/creative-plans/{revision}` | Fetch plan revision (`0` or `latest` for latest) | Implemented (add D1 persistence + owner check) |
-| `PATCH` | `/v1/projects/{id}/creative-components/{componentId}` | Edit single component (`expectedVersion` optimistic lock) | Implemented (add D1 persistence + owner check) |
-| `GET` | `/v1/projects/{id}/creative-components` | List latest component versions | Implemented |
+| `POST` | `/v1/projects/{id}/prompt` | Generate Video Prompt Plan v2.0 via LLM | Implemented |
+| `POST` | `/v1/projects/{id}/prompt/refine` | Refine draft prompt with natural-language feedback | Implemented |
+| `POST` | `/v1/projects/{id}/prompt/qa-check` | Layer 2 Critic LLM Physics & Continuity QA (cached per `(projectId, revision)`) | Implemented |
+| `GET` | `/v1/projects/{id}/prompts/{revision}` | Fetch prompt plan revision (`0` or `latest` for latest) | Implemented |
+| `PATCH` | `/v1/projects/{id}/prompt/components/{componentId}` | Edit single component (`expectedVersion` optimistic lock) | Implemented |
+| `GET` | `/v1/projects/{id}/prompt/components` | List latest component versions | Implemented |
 | `GET` | `/v1/projects/{id}/estimate` | Authoritative THB satang estimate (`durationSeconds`, `resolution`) | Implemented |
-| `POST` | `/v1/projects/{id}/confirm-and-generate` | Single CTA: Approve draft (if needed) + Atomic Reserve + Submit R2V | Implemented (update to auto-approve draft safely + D1 persistence) |
-| `GET` | `/v1/generation-runs/{id}` | Get run + per-scene statuses + receipt fields | Implemented (add owner check + D1 persistence) |
-| `POST` | `/v1/generation-runs/{id}/poll` | Poll Higgsfield provider & reconcile wallet on terminal state | Implemented (add owner check + D1 persistence) |
+| `POST` | `/v1/projects/{id}/generation-runs` | Single CTA: Approve draft (if needed) + Atomic Reserve + Submit R2V | Implemented |
+| `GET` | `/v1/generation-runs/{id}` | Get run + per-scene statuses + receipt fields | Implemented |
+| `POST` | `/v1/generation-runs/{id}/sync` | Sync Higgsfield provider status & reconcile wallet on terminal state | Implemented |
 | `POST` | `/v1/generation-runs/{id}/scenes/{sceneId}/retry` | Reserve extra cost & retry single failed scene | Implemented (add owner check + D1 persistence) |
 | `POST` | `/v1/uploads/image` | Get Higgsfield presigned upload URL (`contentType`) | Implemented (add auth check) |
 | `GET` | `/v1/characters` | List owner's saved Character assets | **To Build (Phase 4)** |

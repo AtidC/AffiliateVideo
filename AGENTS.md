@@ -1,6 +1,6 @@
 # AGENTS.md — AffiliateVideo Operating Rules & Governance
 
-> **Single Source of Truth** สำหรับการทำงานร่วมกันระหว่าง **Antigravity** (PM / BA / SA / UX-UI / QA) และ **GitHub Copilot (DeepSeek / GLM via Deploy.com ใน VS Code)** (Backend / Worker / Logic Implementer)
+> **Single Source of Truth** สำหรับการทำงานร่วมกันระหว่าง **Antigravity** (PM / BA / SA / UX-UI / QA) และ **GitHub Copilot (DeepSeek / GLM via Deploy.com ใน VS Code)** (Implementation Engineer)
 
 ---
 
@@ -8,8 +8,8 @@
 
 | บทบาท | ผู้รับผิดชอบ | หน้าที่หลัก | ขอบเขตที่ห้ามล้ำเส้น |
 |---|---|---|---|
-| **PM / BA / SA / UX-UI / QA** | **Antigravity** | กำหนดวิสัยทัศน์, Requirement, ออกแบบและลงมือทำ UX/UI ทั้งหมด (ทั้ง design และ Frontend UI), สถาปัตยกรรม, Test Plan, ออกใบสั่งงาน `docs/handoffs/TASK-XXX.md`, รีวิว code และตรวจรับ QA | ไม่แก้ไขส่วน Backend, Worker, Extension หรือ Mobile port โดยไม่ได้รับอนุมัติจาก User |
-| **Backend / Worker / Logic Implementer** | **GitHub Copilot** (DeepSeek / GLM) | อ่านใบสั่งงาน `docs/handoffs/TASK-XXX.md` แล้วเขียน code + unit tests ในส่วน Backend, Worker, Extension และงาน non-UI logic/data/state ที่ระบุไว้ให้ตรงตาม Spec และ Architecture | ไม่ทำงาน UX/UI เว้นแต่ Task ระบุชัดเจน, ห้ามแก้ Scope เอง, ห้ามรื้อ file นอกรายการใน Task, ห้ามเปลี่ยนกฎ Product/Financial/API contract โดยพลการ |
+| **PM / BA / SA / UX-UI / QA** | **Antigravity** | กำหนดวิสัยทัศน์, Requirement, UX/UI Designer, สถาปัตยกรรม, Test Plan, ออกใบสั่งงาน `docs/handoffs/TASK-XXX.md`, รีวิวโค้ด/PR และตรวจรับ QA | ไม่แก้ไขโค้ด production (`web/src/`, `backend/`, `worker/`, `extension/`) โดยไม่ได้รับอนุมัติจาก User |
+| **Coder / Implementer** | **GitHub Copilot** (DeepSeek / GLM) | อ่านใบสั่งงาน `docs/handoffs/TASK-XXX.md` แล้วเขียนโค้ด + unit/component tests ให้ตรงตาม Spec และ Architecture | ห้ามแก้ Scope เอง, ห้ามรื้อไฟล์นอกรายการที่ระบุใน Task, ห้ามเปลี่ยนกฎ Product/Financial/API contract โดยพลการ |
 | **Product Owner** | **User** | อนุมัติแผน, ตัดสินใจ Product/Business trade-offs, อนุมัติใบสั่งงานก่อนลงมือแก้โค้ด | — |
 
 ---
@@ -66,10 +66,11 @@
 2. **ทำตาม Scope เท่านั้น:** แก้ไข/สร้างเฉพาะไฟล์ที่ระบุในส่วน `Allowed Files / Scope` ของ `TASK-XXX.md` หากพบว่าต้องแก้ไฟล์อื่นเพิ่ม ให้หยุดและแจ้ง User/Antigravity ก่อน
 3. **ห้าม Refactor นอกใบสั่งงาน:** ห้ามเปลี่ยนชื่อ route, เปลี่ยน JSON schema, เพิ่ม dependency ใหม่ หรือรื้อไฟล์ที่ไม่เกี่ยวกับ Task ปัจจุบัน
 4. **ห้ามลบหรือแก้ Test ให้ผ่านแบบหลอก ๆ:** ต้องแก้ที่ root cause จริง และเขียน test ครอบคลุม Acceptance Criteria ของ Task นั้น
-5. **ตรวจสอบก่อนส่งงาน (Mandatory Verification):** รันคำสั่งตรวจสอบที่ระบุใน `TASK-XXX.md` (เช่น `npm test`, `npm run typecheck`, `npm run build`, `go test ./...`, `go vet ./...`) และรายงานผลจริงทุกครั้ง **ห้ามอ้างว่า test ผ่านหากไม่ได้รันจริง**
+5. **ตรวจสอบก่อนส่งงาน (Mandatory Verification):** รันคำสั่งตรวจสอบที่ระบุใน `TASK-XXX.md` (เช่น `npm test`, `npm run typecheck`, `npm run build`, `go test ./...`, `go vet ./...` หรือรันผ่าน VS Code Tasks ใน `.vscode/tasks.json` เพื่อให้ live output อยู่ใน Terminal panel) และรายงานผลจริงทุกครั้ง **ห้ามอ้างว่า test ผ่านหากไม่ได้รันจริง**
 6. **สรุปผลส่งมอบ (Handoff Report ลงใน Repo):** หลังจบ Task ให้เขียนรายงานฉบับเต็มลงในไฟล์ **`docs/handoffs/reports/TASK-XXX-report.md`** (ใช้คำว่า **"พร้อมให้ test" (`READY_FOR_TEST`)** หรือ `BLOCKED` — ห้ามรายงานว่า "เสร็จแล้ว" ก่อน User/QA ทดสอบผ่านจริง) โดยสรุป:
    - รายการไฟล์ที่เพิ่ม/แก้ไข
    - คำสั่งที่รันและผลลัพธ์จริง
+   - หลักฐาน test ระหว่างรอบ (`screenshot` ทุก step + backend JSONL log กรองตาม `requestID`) เก็บไว้ที่ `.agent-evidence/` (gitignored ตาม `docs/LOGGING.md` หัวข้อ "Agent evidence workflow") — หาก `TASK-XXX.md` ระบุให้เก็บหลักฐานถาวรติด repo (เช่น QA record) ให้สรุปลง report หรือ commit เฉพาะ file ที่เลือก
    - ความเสี่ยง/ข้อจำกัดหรือสิ่งที่ต้องตัดสินใจต่อ (ถ้ามี)
    - ในแชทให้ตอบสั้น ๆ พร้อมระบุ path `docs/handoffs/reports/TASK-XXX-report.md` เพื่อให้ User/Antigravity เปิดอ่านตรงจาก Repo ได้เลย
 
@@ -81,8 +82,8 @@
 User อนุมัติแผน/Task
   → Antigravity ออกใบสั่งงาน docs/handoffs/TASK-XXX.md
   → Copilot (DeepSeek/GLM) อ่าน TASK-XXX.md → Implement + Test
-  → Copilot เขียนรายงานส่งมอบลง docs/handoffs/reports/TASK-XXX-report.md
-  → Antigravity (SA + QA) อ่านรายงานจาก repo + รีวิวโค้ด/รันเช็คตาม docs/04-qa-test-plan.md
+  → Copilot เขียนรายงานส่งมอบลง docs/handoffs/reports/TASK-XXX-report.md + เก็บหลักฐาน test ใน .agent-evidence/ (gitignored)
+  → Antigravity (SA + QA) อ่านรายงานจาก repo + หลักฐานใน .agent-evidence/ + รีวิวโค้ด/รันเช็คตาม docs/04-qa-test-plan.md
   → ผ่าน QA → อัปเดตสถานะ Task เป็น DONE → ออก TASK-(XXX+1)
 ```
 

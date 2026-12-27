@@ -151,3 +151,43 @@ func (s *Service) UpdateLatest(ctx context.Context, ownerID, id string, latestPl
 	}
 	return p, nil
 }
+
+// UpdateReferences replaces a project's product reference images while
+// enforcing ownership, https URLs, and the 1-49 product image quota.
+func (s *Service) UpdateReferences(ctx context.Context, ownerID, id string, referenceImages []string) (domain.Project, error) {
+	p, err := s.Get(ctx, ownerID, id)
+	if err != nil {
+		return domain.Project{}, err
+	}
+	cleaned := make([]string, 0, len(referenceImages))
+	for _, raw := range referenceImages {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		uri, parseErr := url.Parse(trimmed)
+		if parseErr != nil || uri.Scheme != "https" || uri.Hostname() == "" {
+			return domain.Project{}, fmt.Errorf("%w: reference image URL must be an https URL", ErrInvalidInput)
+		}
+		cleaned = append(cleaned, trimmed)
+	}
+	if len(cleaned) < 1 || len(cleaned) > 49 {
+		return domain.Project{}, fmt.Errorf("%w: product reference images must be between 1 and 49 (got %d)", ErrInvalidInput, len(cleaned))
+	}
+	p.ReferenceImages = cleaned
+	thumbFound := false
+	for _, u := range cleaned {
+		if u == p.ThumbnailURL {
+			thumbFound = true
+			break
+		}
+	}
+	if strings.TrimSpace(p.ThumbnailURL) == "" || !thumbFound {
+		p.ThumbnailURL = cleaned[0]
+	}
+	p.UpdatedAt = s.now().UTC()
+	if err := s.store.Save(ctx, p); err != nil {
+		return domain.Project{}, err
+	}
+	return p, nil
+}

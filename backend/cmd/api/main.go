@@ -16,7 +16,7 @@ import (
 	"github.com/AtidC/AffiliateVideo/backend/internal/pricing"
 	"github.com/AtidC/AffiliateVideo/backend/internal/server"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/character"
-	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/creative"
+	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/prompt"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/generation"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/project"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/wallet"
@@ -39,23 +39,48 @@ func main() {
 	// still win when set, so local dev works without the Worker.
 	applyProviderConfig(logger)
 
-	creativeService := creative.NewService(llm.NewOpenAICompatClient(
+	promptService := prompt.NewService(llm.NewOpenAICompatClient(
 		os.Getenv("LLM_API_KEY"),
 		os.Getenv("LLM_BASE_URL"),
 		os.Getenv("LLM_MODEL"),
 	))
 	if v := os.Getenv("LLM_JSON_MODE"); v == "false" || v == "0" {
-		creativeService.SetLLMJSONMode(false)
+		promptService.SetLLMJSONMode(false)
 	}
 	if v := os.Getenv("LLM_REASONING_EFFORT"); v != "" {
-		creativeService.SetLLMReasoningEffort(v)
+		promptService.SetLLMReasoningEffort(v)
+	}
+	if v := os.Getenv("LLM_STREAM"); v != "" {
+		promptService.SetLLMStream(v != "false" && v != "0")
+	}
+	if v := os.Getenv("LLM_MAX_THINKING_TOKENS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			promptService.SetLLMMaxThinkingTokens(n)
+		}
+	}
+	totalSeconds, idleSeconds := 0, 0
+	if v := os.Getenv("LLM_TIMEOUT_SECONDS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			totalSeconds = n
+		}
+	}
+	if v := os.Getenv("LLM_IDLE_TIMEOUT_SECONDS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			idleSeconds = n
+		}
+	}
+	if totalSeconds > 0 || idleSeconds > 0 {
+		promptService.SetLLMTimeouts(
+			time.Duration(totalSeconds)*time.Second,
+			time.Duration(idleSeconds)*time.Second,
+		)
 	}
 	if v := os.Getenv("LLM_MAX_COMPLETION_TOKENS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			creativeService.SetLLMMaxCompletionTokens(n)
+			promptService.SetLLMMaxCompletionTokens(n)
 		}
 	}
-	applySampling(creativeService, os.Getenv("LLM_FREQUENCY_PENALTY"), os.Getenv("LLM_PRESENCE_PENALTY"), os.Getenv("LLM_TEMPERATURE"))
+	applySampling(promptService, os.Getenv("LLM_FREQUENCY_PENALTY"), os.Getenv("LLM_PRESENCE_PENALTY"), os.Getenv("LLM_TEMPERATURE"))
 
 	var ledger wallet.Store = wallet.NewLedger()
 	if stateURL, token := os.Getenv("STATE_API_URL"), os.Getenv("STATE_TOKEN"); stateURL != "" && token != "" {
@@ -68,43 +93,61 @@ func main() {
 		generator = video.NewHiggsfieldGenerator(hfKeyID, hfSecret)
 	}
 
-	thbPerSecond := int64(700)
+	cfg := pricing.Config{
+		Version:          "default-v1",
+		THBPerSecond:     400,
+		THBPerSecond480p: 200,
+		THBPerSecond720p: 400,
+	}
+	pricingSource := "default"
+	if stateURL, token := os.Getenv("STATE_API_URL"), os.Getenv("STATE_TOKEN"); stateURL != "" && token != "" {
+		pCtx, pCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if d1Cfg, err := statestore.FetchPricingConfig(pCtx, stateURL, token, "higgsfield", video.DefaultModel); err == nil {
+			cfg = d1Cfg
+			pricingSource = "d1"
+		} else {
+			logger.Warn("pricing load from D1 failed; falling back to defaults/env", "error", err)
+		}
+		pCancel()
+	}
 	if v := os.Getenv("PRICING_THB_PER_SECOND_SATANG"); v != "" {
 		if parsed, err := strconv.ParseInt(v, 10, 64); err == nil && parsed > 0 {
-			thbPerSecond = parsed
+			cfg.THBPerSecond = parsed
+			pricingSource = "env"
 		}
 	}
-	thbPerSecond480p := thbPerSecond
 	if v := os.Getenv("PRICING_480P_THB_PER_SECOND_SATANG"); v != "" {
 		if parsed, err := strconv.ParseInt(v, 10, 64); err == nil && parsed > 0 {
-			thbPerSecond480p = parsed
+			cfg.THBPerSecond480p = parsed
+			pricingSource = "env"
 		}
 	}
-	thbPerSecond720p := thbPerSecond
 	if v := os.Getenv("PRICING_720P_THB_PER_SECOND_SATANG"); v != "" {
 		if parsed, err := strconv.ParseInt(v, 10, 64); err == nil && parsed > 0 {
-			thbPerSecond720p = parsed
+			cfg.THBPerSecond720p = parsed
+			pricingSource = "env"
 		}
 	}
-	cfg := pricing.Config{
-		Version:          "dev",
-		THBPerSecond:     thbPerSecond,
-		THBPerSecond480p: thbPerSecond480p,
-		THBPerSecond720p: thbPerSecond720p,
-	}
+	logger.Info(
+		"active pricing loaded",
+		"source", pricingSource,
+		"version", cfg.Version,
+		"480p_satang_sec", cfg.THBPerSecond480p,
+		"720p_satang_sec", cfg.THBPerSecond720p,
+	)
 
 	// ADR-05: when the Worker state API is configured, creative plans and
 	// generation runs persist to D1 and survive restarts.
 	if stateURL, token := os.Getenv("STATE_API_URL"), os.Getenv("STATE_TOKEN"); stateURL != "" && token != "" {
-		creativeStore := statestore.NewD1CreativeStore(stateURL, token)
+		promptStore := statestore.NewD1PromptStore(stateURL, token)
 		generationStore := statestore.NewD1GenerationStore(stateURL, token)
 		projectStore := statestore.NewD1ProjectStore(stateURL, token)
 		characterStore := statestore.NewD1CharacterStore(stateURL, token)
-		creativeService = creative.NewServiceWithStore(creativeService.LLM(), creativeStore)
+		promptService = prompt.NewServiceWithStore(promptService.LLM(), promptStore)
 		generationService := generation.NewServiceWithStore(ledger, generator, cfg, generationStore)
 		projectService := project.NewService(projectStore)
 		characterService := character.NewService(characterStore)
-		srv := server.NewWithFullServices(creativeService, ledger, generator, cfg, generationService, logger)
+		srv := server.NewWithFullServices(promptService, ledger, generator, cfg, generationService, logger)
 		srv.SetDomainServices(projectService, characterService)
 		logger.Info("api listening on :" + port)
 		if err := http.ListenAndServe(":"+port, srv.Handler()); err != nil {
@@ -115,7 +158,7 @@ func main() {
 		return
 	}
 
-	srv := server.NewWithServicesAndLogger(creativeService, ledger, generator, cfg, logger)
+	srv := server.NewWithServicesAndLogger(promptService, ledger, generator, cfg, logger)
 	logger.Info("api listening on :" + port)
 	if err := http.ListenAndServe(":"+port, srv.Handler()); err != nil {
 		logger.Error("api stopped", "error", err)
@@ -147,7 +190,7 @@ func newLogger() (*slog.Logger, func()) {
 
 func replaceLogTime(_ []string, attr slog.Attr) slog.Attr {
 	if attr.Key == slog.TimeKey && attr.Value.Kind() == slog.KindTime {
-		return slog.String(slog.TimeKey, attr.Value.Time().Format("2006-01-02T15:04:05"))
+		return slog.String(slog.TimeKey, attr.Value.Time().Format("2006-01-02T15:04:05.000"))
 	}
 	return attr
 }
@@ -175,6 +218,16 @@ func applyProviderConfig(logger *slog.Logger) {
 	setDefaultEnv("LLM_MODEL", cfg.LLM.Model)
 	setDefaultEnv("LLM_JSON_MODE", cfg.LLM.JSONMode)
 	setDefaultEnv("LLM_REASONING_EFFORT", cfg.LLM.ReasoningEffort)
+	setDefaultEnv("LLM_STREAM", cfg.LLM.Stream)
+	if cfg.LLM.MaxThinkingTokens > 0 {
+		setDefaultEnv("LLM_MAX_THINKING_TOKENS", strconv.Itoa(cfg.LLM.MaxThinkingTokens))
+	}
+	if cfg.LLM.TimeoutSeconds > 0 {
+		setDefaultEnv("LLM_TIMEOUT_SECONDS", strconv.Itoa(cfg.LLM.TimeoutSeconds))
+	}
+	if cfg.LLM.IdleTimeoutSeconds > 0 {
+		setDefaultEnv("LLM_IDLE_TIMEOUT_SECONDS", strconv.Itoa(cfg.LLM.IdleTimeoutSeconds))
+	}
 	if cfg.LLM.MaxCompletionTokens > 0 {
 		setDefaultEnv("LLM_MAX_COMPLETION_TOKENS", strconv.Itoa(cfg.LLM.MaxCompletionTokens))
 	}
@@ -202,7 +255,7 @@ func setDefaultEnv(key, value string) {
 
 // applySampling parses optional sampling params and forwards them to the LLM
 // adapter. Invalid or empty values are skipped (provider defaults apply).
-func applySampling(s *creative.Service, freq, pres, temp string) {
+func applySampling(s *prompt.Service, freq, pres, temp string) {
 	var f, p, t *float64
 	if v, err := strconv.ParseFloat(freq, 64); err == nil && v >= -2 && v <= 2 {
 		f = &v

@@ -50,12 +50,12 @@ export function projectActionTarget(project: ProjectSummary): ProjectActionTarge
           to: `/projects/${id}/runs/${encodeURIComponent(project.latestRunId)}`,
         };
       }
-      return { label: 'เปิดรีวิว Prompt', to: `/projects/${id}/preview` };
+      return { label: 'เปิดรีวิว Prompt', to: `/projects/${id}/prompt` };
     case 'completed':
       if (project.latestRunId) {
         return { label: 'ดูวิดีโอและใบเสร็จ', to: `/projects/${id}/result` };
       }
-      return { label: 'เปิดรีวิว Prompt', to: `/projects/${id}/preview` };
+      return { label: 'เปิดรีวิว Prompt', to: `/projects/${id}/prompt` };
     case 'failed':
       if (project.latestRunId) {
         return {
@@ -63,8 +63,8 @@ export function projectActionTarget(project: ProjectSummary): ProjectActionTarge
           to: `/projects/${id}/runs/${encodeURIComponent(project.latestRunId)}`,
         };
       }
-      return { label: 'เปิดรีวิว Prompt', to: `/projects/${id}/preview` };
+      return { label: 'เปิดรีวิว Prompt', to: `/projects/${id}/prompt` };
     default:
-      return { label: 'เปิดรีวิว Prompt', to: `/projects/${id}/preview` };
+      return { label: 'เปิดรีวิว Prompt', to: `/projects/${id}/prompt` };
   }
 }

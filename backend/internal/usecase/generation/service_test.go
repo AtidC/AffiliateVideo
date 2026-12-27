@@ -534,3 +534,67 @@ func TestConfirmReleasesFundsWhenPersistFails(t *testing.T) {
 		t.Fatalf("wallet after persist failure = %+v", w)
 	}
 }
+
+type countingStore struct {
+	*MemoryStore
+	updates int
+}
+
+func (c *countingStore) Update(rec RunRecord) error {
+	c.updates++
+	return c.MemoryStore.Update(rec)
+}
+
+func TestPollSkipsRedundantStoreUpdatesWhenUnchanged(t *testing.T) {
+	store := &countingStore{MemoryStore: NewMemoryStore()}
+	ledger := fundedLedger(t)
+	phase := "processing"
+	gen := &scriptedGenerator{
+		submitFn: func(req video.SceneRequest) (*video.Job, error) {
+			return &video.Job{ProviderJobID: "job-1", Status: "processing"}, nil
+		},
+		pollFn: func(id string) (*video.Job, error) {
+			if phase == "succeeded" {
+				return &video.Job{ProviderJobID: id, Status: "succeeded", OutputURL: "https://cdn/out.mp4"}, nil
+			}
+			return &video.Job{ProviderJobID: id, Status: "processing"}, nil
+		},
+	}
+	svc := NewServiceWithStore(ledger, gen, testPricing(), store)
+	run, err := svc.ConfirmAndGenerate(context.Background(), ConfirmRequest{
+		ProjectID:      "p-noop",
+		OwnerID:        "u1",
+		Scenes:         []ScenePlan{{SceneID: "scene-01", DurationSeconds: 10, R2VPrompt: "p"}},
+		References:     testRefs(),
+		IdempotencyKey: "noop-poll-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := store.updates
+
+	// Unchanged processing poll must not trigger store.Update.
+	if _, err := svc.Poll(context.Background(), run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if store.updates != before {
+		t.Fatalf("unchanged poll updated store: got %d updates, want %d", store.updates, before)
+	}
+
+	// Transitioning processing -> succeeded must persist once and reconcile wallet.
+	phase = "succeeded"
+	polled, err := svc.Poll(context.Background(), run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if polled.Status != domain.RunSucceeded {
+		t.Fatalf("status = %s, want succeeded", polled.Status)
+	}
+	if store.updates != before+1 {
+		t.Fatalf("transition poll updated store %d times, want %d", store.updates-before, 1)
+	}
+	w := mustWallet(t, ledger, "u1")
+	if w.Reserved != 0 || w.Available != 50000-polled.Actual {
+		t.Fatalf("wallet after completion = %+v, actual=%d", w, polled.Actual)
+	}
+}

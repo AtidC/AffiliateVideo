@@ -1,6 +1,6 @@
 // Cloudflare Worker: app-state API over D1 for the Go backend.
 // The Go backend performs all wallet/plan/run reads and writes through these
-// endpoints; Flutter never touches D1.
+// endpoints; Web clients never touch D1.
 //
 // Auth: X-State-Token header must match env.STATE_TOKEN (required).
 //
@@ -88,6 +88,7 @@ async function mutateWallet(env, body, kind) {
     return err(409, 'insufficient_funds', 'wallet balance would go negative');
   }
   const now = nowISO();
+  const txId = body.txId || body.key || `${kind}:${body.ref}:${now}`;
   const stmts = [];
   stmts.push(stateDB(env).prepare(
     `INSERT INTO wallets (user_id, available, reserved, updated_at) VALUES (?, ?, ?, ?)
@@ -96,7 +97,7 @@ async function mutateWallet(env, body, kind) {
   stmts.push(stateDB(env).prepare(
     `INSERT INTO wallet_transactions (id, user_id, type, amount, reference_id, idempotency_key, description, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).bind(body.ref, body.userId, kind, body.amount, body.ref, body.key || null, body.description || kind, now));
+  ).bind(txId, body.userId, kind, body.amount, body.ref, body.key || null, body.description || kind, now));
   try {
     await stateDB(env).batch(stmts);
   } catch (e) {
@@ -307,6 +308,45 @@ async function runByKey(env, url) {
   return json(200, { id: row.id });
 }
 
+function formatRunRow(run, scenesRows) {
+  return {
+    run: {
+      id: run.id, projectId: run.project_id, ownerId: run.owner_id,
+      planRevision: run.plan_revision, estimate: run.estimate, reserved: run.reserved,
+      actual: run.actual, status: run.status, idempotencyKey: run.idempotency_key || '',
+      createdAt: run.created_at, updatedAt: run.updated_at,
+    },
+    request: JSON.parse(run.request_json || '{}'),
+    outstanding: run.outstanding,
+    reconciled: run.reconciled,
+    scenes: (scenesRows || []).map((s) => ({
+      id: s.id, runId: s.run_id, sceneId: s.scene_id,
+      providerJobId: s.provider_job_id || '', status: s.status,
+      outputUri: s.output_uri || '', durationSeconds: s.duration_sec,
+      actualCost: s.actual_cost, errorMessage: s.error_message || '', updatedAt: s.updated_at,
+    })),
+  };
+}
+
+async function listRuns(env, url) {
+  const projectId = url.searchParams.get('projectId');
+  if (!projectId) return err(400, 'invalid_request', 'projectId is required');
+  const limit = Math.min(parseInt(url.searchParams.get('limit') || '50', 10) || 50, 200);
+  const rows = await stateDB(env).prepare(
+    `SELECT id, project_id, owner_id, plan_revision, estimate, reserved, actual, status, idempotency_key, request_json, outstanding, reconciled, created_at, updated_at
+     FROM generation_runs WHERE project_id = ? ORDER BY created_at DESC LIMIT ?`
+  ).bind(projectId, limit).all();
+  const runs = [];
+  for (const run of rows.results || []) {
+    const scenes = await stateDB(env).prepare(
+      `SELECT id, run_id, scene_id, provider_job_id, status, output_uri, duration_sec, actual_cost, error_message, updated_at
+       FROM generation_scenes WHERE run_id = ? ORDER BY scene_id ASC`
+    ).bind(run.id).all();
+    runs.push(formatRunRow(run, scenes.results || []));
+  }
+  return json(200, { runs });
+}
+
 // ---- projects ----
 
 async function putProject(env, body) {
@@ -452,6 +492,51 @@ async function listCharacters(env, url) {
   return json(200, { characters: out });
 }
 
+// ---- pricing ----
+
+async function getPricing(env, url) {
+  const provider = (url.searchParams.get('provider') || '').trim();
+  const model = (url.searchParams.get('model') || '').trim();
+  const clauses = ['is_active = 1'];
+  const binds = [];
+  if (provider) {
+    clauses.push('provider = ?');
+    binds.push(provider);
+  }
+  if (model) {
+    clauses.push('model = ?');
+    binds.push(model);
+  }
+  const sql = `SELECT id, provider, model, resolution, user_price_satang_sec, cost_usd_micros_sec, markup_bps, version, effective_from, effective_to, notes, updated_at
+     FROM pricing_rates WHERE ${clauses.join(' AND ')}
+     ORDER BY effective_from DESC, updated_at DESC`;
+  let rows;
+  try {
+    rows = await stateDB(env).prepare(sql).bind(...binds).all();
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    if (msg.includes('no such table')) {
+      return err(404, 'not_found', 'pricing table not initialized');
+    }
+    return err(500, 'internal_error', msg);
+  }
+  const rates = (rows.results || []).map((r) => ({
+    id: r.id,
+    provider: r.provider,
+    model: r.model,
+    resolution: r.resolution,
+    userPriceSatangSec: r.user_price_satang_sec,
+    costUsdMicrosSec: r.cost_usd_micros_sec,
+    markupBps: r.markup_bps,
+    version: r.version,
+    effectiveFrom: r.effective_from,
+    effectiveTo: r.effective_to || null,
+    notes: r.notes || '',
+    updatedAt: r.updated_at,
+  }));
+  return json(200, { rates });
+}
+
 export async function handleState(request, env) {
   const authErr = checkAuth(request, env);
   if (authErr) return err(401, 'unauthorized', authErr);
@@ -465,11 +550,13 @@ export async function handleState(request, env) {
   if (method === 'GET' && path === '/components') return components(env, url);
   if (method === 'GET' && path === '/component-history') return componentHistory(env, url);
   if (method === 'GET' && path === '/run') return getRun(env, url);
+  if (method === 'GET' && path === '/runs') return listRuns(env, url);
   if (method === 'GET' && path === '/run/by-key') return runByKey(env, url);
   if (method === 'GET' && path === '/project') return getProject(env, url);
   if (method === 'GET' && path === '/projects') return listProjects(env, url);
   if (method === 'GET' && path === '/character') return getCharacter(env, url);
   if (method === 'GET' && path === '/characters') return listCharacters(env, url);
+  if (method === 'GET' && path === '/pricing') return getPricing(env, url);
 
   if (method === 'POST') {
     const body = await readBody(request);

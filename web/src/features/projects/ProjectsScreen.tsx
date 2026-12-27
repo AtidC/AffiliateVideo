@@ -64,12 +64,8 @@ export function ProjectsScreen() {
   }, [load, statusFilter, query]);
 
   return (
-    <>
-      <div className="app-bar">
-        <h1>โปรเจกต์ของฉัน</h1>
-      </div>
-      <div className="app-content">
-        <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+    <div className="app-content">
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
           <input
             className="text-field"
             style={{ flex: 1, minWidth: 200 }}
@@ -156,7 +152,6 @@ export function ProjectsScreen() {
             })}
           </div>
         )}
-      </div>
-    </>
+    </div>
   );
 }

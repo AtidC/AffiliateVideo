@@ -83,6 +83,29 @@ func TestProjectEndpointsAuthAndCRUD(t *testing.T) {
 	if len(list.Projects) != 0 {
 		t.Fatalf("completed list = %+v", list.Projects)
 	}
+
+	// Update reference images works for owner; rejects cross-owner and empty list.
+	if rec := doJSON(t, h, http.MethodPatch, "/v1/projects/"+created.ID, map[string]any{"referenceImages": []string{"https://img/2.jpg"}}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("patch no user status = %d", rec.Code)
+	}
+	if rec := doJSONWithUser(t, h, http.MethodPatch, "/v1/projects/"+created.ID, "u2", map[string]any{"referenceImages": []string{"https://img/2.jpg"}}); rec.Code != http.StatusForbidden {
+		t.Fatalf("patch cross-owner status = %d", rec.Code)
+	}
+	if rec := doJSONWithUser(t, h, http.MethodPatch, "/v1/projects/"+created.ID, "u1", map[string]any{"referenceImages": []string{}}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("patch empty refs status = %d", rec.Code)
+	}
+	rec = doJSONWithUser(t, h, http.MethodPatch, "/v1/projects/"+created.ID, "u1", map[string]any{"referenceImages": []string{"https://img/2.jpg", "https://img/3.jpg"}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch refs status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var updated struct {
+		ReferenceImages []string `json:"referenceImages"`
+		Thumbnail       string   `json:"thumbnailUrl"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &updated)
+	if len(updated.ReferenceImages) != 2 || updated.Thumbnail != "https://img/2.jpg" {
+		t.Fatalf("updated refs = %+v", updated)
+	}
 }
 
 func TestCharacterEndpointsAuthConsentAndCRUD(t *testing.T) {
@@ -219,7 +242,7 @@ func TestProjectLatestSyncBestEffort(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &project)
 
 	// Creative preview syncs latestPlanRevision (best-effort).
-	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/"+project.ID+"/creative-preview", "u1", map[string]any{"productTitle": "Serum"}); rec.Code != http.StatusCreated {
+	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/"+project.ID+"/prompt", "u1", map[string]any{"productTitle": "Serum"}); rec.Code != http.StatusCreated {
 		t.Fatalf("preview status = %d", rec.Code)
 	}
 	rec = doJSONWithUser(t, h, http.MethodGet, "/v1/projects/"+project.ID, "u1", nil)
@@ -242,7 +265,7 @@ func TestProjectLatestSyncBestEffort(t *testing.T) {
 		"resolution":     "720p",
 		"references":     []map[string]string{{"type": "product_image", "url": "https://img.example.com/p.jpg"}},
 	}
-	rec = doJSONWithUser(t, h, http.MethodPost, "/v1/projects/"+project.ID+"/confirm-and-generate", "u1", confirmBody)
+	rec = doJSONWithUser(t, h, http.MethodPost, "/v1/projects/"+project.ID+"/generation-runs", "u1", confirmBody)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("confirm status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -260,8 +283,33 @@ func TestProjectLatestSyncBestEffort(t *testing.T) {
 		t.Fatalf("project status = %q, want %q for run status %q", got.Status, projectStatusForRun(domain.RunStatus(run.Status)), run.Status)
 	}
 
+	// List project generation runs returns only owner's runs.
+	if rec := doJSON(t, h, http.MethodGet, "/v1/projects/"+project.ID+"/generation-runs", nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("list runs no user status = %d", rec.Code)
+	}
+	rec = doJSONWithUser(t, h, http.MethodGet, "/v1/projects/"+project.ID+"/generation-runs", "u1", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list runs status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var runList struct {
+		Runs []struct {
+			Run struct {
+				ID string `json:"id"`
+			} `json:"run"`
+		} `json:"runs"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &runList)
+	if len(runList.Runs) != 1 || runList.Runs[0].Run.ID != run.ID {
+		t.Fatalf("runList = %+v", runList.Runs)
+	}
+	rec = doJSONWithUser(t, h, http.MethodGet, "/v1/projects/"+project.ID+"/generation-runs", "u2", nil)
+	_ = json.Unmarshal(rec.Body.Bytes(), &runList)
+	if len(runList.Runs) != 0 {
+		t.Fatalf("cross-owner runList = %+v", runList.Runs)
+	}
+
 	// Poll keeps the status in sync with the run.
-	rec = doJSONWithUser(t, h, http.MethodPost, "/v1/generation-runs/"+run.ID+"/poll", "u1", nil)
+	rec = doJSONWithUser(t, h, http.MethodPost, "/v1/generation-runs/"+run.ID+"/sync", "u1", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("poll status = %d", rec.Code)
 	}
@@ -275,7 +323,7 @@ func TestProjectLatestSyncBestEffort(t *testing.T) {
 	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects", "u2", map[string]any{"productTitle": "Other"}); rec.Code != http.StatusCreated {
 		t.Fatalf("create other project status = %d", rec.Code)
 	}
-	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/other-id/creative-preview", "u2", map[string]any{"productTitle": "Other"}); rec.Code != http.StatusCreated {
+	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/other-id/prompt", "u2", map[string]any{"productTitle": "Other"}); rec.Code != http.StatusCreated {
 		t.Fatalf("preview other status = %d", rec.Code)
 	}
 	rec = doJSONWithUser(t, h, http.MethodGet, "/v1/projects/other-id", "u2", nil)

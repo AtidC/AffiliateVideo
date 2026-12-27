@@ -26,15 +26,29 @@ func TestNewLoggerUsesTimestampFormat(t *testing.T) {
 	if !ok {
 		t.Fatalf("time = %+v", entry["time"])
 	}
-	if len(timestamp) != len("YYYY-MM-DDTHH:MM:SS") ||
+	// Format: YYYY-MM-DDTHH:MM:SS.mmm (3-digit milliseconds).
+	if len(timestamp) != len("YYYY-MM-DDTHH:MM:SS.mmm") ||
 		timestamp[4] != '-' ||
 		timestamp[7] != '-' ||
 		timestamp[10] != 'T' ||
 		timestamp[13] != ':' ||
 		timestamp[16] != ':' ||
-		strings.Contains(timestamp, ".") {
+		timestamp[19] != '.' ||
+		!allDigits(timestamp[20:]) {
 		t.Fatalf("time = %q", timestamp)
 	}
+}
+
+func allDigits(s string) bool {
+	if len(s) != 3 {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func TestOrderedJSONHandlerPlacesUUIDBeforeMessage(t *testing.T) {

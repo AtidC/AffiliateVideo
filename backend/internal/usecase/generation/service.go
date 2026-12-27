@@ -348,6 +348,7 @@ func (s *Service) Poll(ctx context.Context, runID string) (domain.GenerationRun,
 	}
 	s.mu.Unlock()
 
+	anyChanged := false
 	for i, jobID := range ids {
 		if jobID == "" {
 			continue
@@ -361,7 +362,9 @@ func (s *Service) Poll(ctx context.Context, runID string) (domain.GenerationRun,
 		job, err := s.generator.Poll(ctx, jobID)
 		s.mu.Lock()
 		sc := &s.runs[runID].scenes[i]
-		sc.UpdatedAt = s.now().UTC()
+		prevStatus := sc.Status
+		prevOutput := sc.OutputURI
+		prevErr := sc.ErrorMessage
 		if err != nil {
 			sc.Status = domain.SceneFailed
 			sc.ErrorMessage = err.Error()
@@ -379,10 +382,13 @@ func (s *Service) Poll(ctx context.Context, runID string) (domain.GenerationRun,
 				sc.Status = domain.SceneSubmitted
 			}
 		}
+		if sc.Status != prevStatus || sc.OutputURI != prevOutput || sc.ErrorMessage != prevErr {
+			sc.UpdatedAt = s.now().UTC()
+			anyChanged = true
+		}
 		s.mu.Unlock()
-		_ = s.persistUpdate(ctx, runID)
 	}
-	s.refreshRunStatus(ctx, runID)
+	s.refreshRunStatusWithDirty(ctx, runID, anyChanged)
 	return s.Run(runID)
 }
 
@@ -439,10 +445,13 @@ func (s *Service) RetryScene(ctx context.Context, runID, sceneID string) (domain
 // refreshRunStatus derives the run status from its scenes and reconciles the
 // wallet when all scenes reach a terminal state.
 func (s *Service) refreshRunStatus(ctx context.Context, runID string) {
+	s.refreshRunStatusWithDirty(ctx, runID, true)
+}
+
+func (s *Service) refreshRunStatusWithDirty(ctx context.Context, runID string, dirty bool) {
 	s.mu.Lock()
 	state := s.runs[runID]
-	now := s.now().UTC()
-	state.run.UpdatedAt = now
+	prevRunStatus := state.run.Status
 	succeeded, failed, pending, processing := 0, 0, 0, 0
 	for _, sc := range state.scenes {
 		switch sc.Status {
@@ -470,12 +479,18 @@ func (s *Service) refreshRunStatus(ctx context.Context, runID string) {
 		state.run.Status = domain.RunFailed
 	}
 	terminal := pending == 0
+	changed := dirty || state.run.Status != prevRunStatus
+	if changed {
+		state.run.UpdatedAt = s.now().UTC()
+	}
 	run := state.run
 	owner := run.OwnerID
 	reserved := state.outstanding
 	if !terminal {
 		s.mu.Unlock()
-		_ = s.persistUpdate(ctx, runID)
+		if changed {
+			_ = s.persistUpdate(ctx, runID)
+		}
 		return
 	}
 	// Actual cost = sum of succeeded scene durations at the configured rate.
@@ -564,5 +579,33 @@ func (s *Service) Scenes(runID string) ([]domain.GenerationScene, error) {
 	defer s.mu.Unlock()
 	out := make([]domain.GenerationScene, len(state.scenes))
 	copy(out, state.scenes)
+	return out, nil
+}
+
+// ListByProject returns all generation runs belonging to ownerID for a
+// project (newest first), overlaying in-memory state when fresher.
+func (s *Service) ListByProject(projectID, ownerID string) ([]RunRecord, error) {
+	records, err := s.store.ListByProject(projectID)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]RunRecord, 0, len(records))
+	for _, rec := range records {
+		if live, ok := s.runs[rec.Run.ID]; ok {
+			rec = RunRecord{
+				Run:              live.run,
+				Scenes:           append([]domain.GenerationScene(nil), live.scenes...),
+				Request:          live.req,
+				Outstanding:      live.outstanding,
+				ReconciledActual: live.reconciledActual,
+			}
+		}
+		if rec.Run.OwnerID != ownerID {
+			continue
+		}
+		out = append(out, rec)
+	}
 	return out, nil
 }

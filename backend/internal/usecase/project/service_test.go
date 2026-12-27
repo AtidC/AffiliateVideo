@@ -222,3 +222,41 @@ func TestGetPropagatesStoreErrors(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestUpdateReferencesValidatesQuotaAndOwnership(t *testing.T) {
+	s := NewService(nil)
+	p, err := s.Create(context.Background(), "u1", CreateInput{
+		ProductTitle:    "Suitcase",
+		ReferenceImages: []string{"https://img/1.jpg"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Valid update replaces list and refreshes thumbnail when old one is removed.
+	updated, err := s.UpdateReferences(context.Background(), "u1", p.ID, []string{" https://img/2.jpg ", "https://img/3.jpg"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(updated.ReferenceImages) != 2 || updated.ReferenceImages[0] != "https://img/2.jpg" || updated.ThumbnailURL != "https://img/2.jpg" {
+		t.Fatalf("updated = %+v", updated)
+	}
+
+	// Rejects empty list, >49 items, non-https URL, and wrong owner.
+	if _, err := s.UpdateReferences(context.Background(), "u1", p.ID, nil); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("empty err = %v, want ErrInvalidInput", err)
+	}
+	tooMany := make([]string, 50)
+	for i := range tooMany {
+		tooMany[i] = "https://img/x.jpg"
+	}
+	if _, err := s.UpdateReferences(context.Background(), "u1", p.ID, tooMany); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("50 images err = %v, want ErrInvalidInput", err)
+	}
+	if _, err := s.UpdateReferences(context.Background(), "u1", p.ID, []string{"http://insecure/1.jpg"}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("http url err = %v, want ErrInvalidInput", err)
+	}
+	if _, err := s.UpdateReferences(context.Background(), "u2", p.ID, []string{"https://img/2.jpg"}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("wrong owner err = %v, want ErrForbidden", err)
+	}
+}

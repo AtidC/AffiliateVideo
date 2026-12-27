@@ -28,15 +28,33 @@ Verified from https://docs.deploy.com on 2026-12-18.
 `n` (only 1), `presence_penalty`, `frequency_penalty`, `logprobs`, `max_thinking_tokens`,
 `cache_preference` (DeepSeek only, default 8).
 
-## Looping / runaway reasoning mitigation (2026-12-18)
+## Looping / runaway reasoning mitigation (2026-12-18; streaming update 2026-12-26)
 Reasoning models can spend excessive thinking tokens (billed as output) and appear to "loop".
 Adapter controls (env → `cmd/api`):
+- `LLM_STREAM` → `stream` (default `true`; Backend consumes SSE and returns the complete response to
+  Frontend unchanged. Set `LLM_STREAM=false` to fall back to non-streaming JSON).
+- `LLM_IDLE_TIMEOUT_SECONDS` → per-chunk SSE idle timeout (default `45s`; resets on every SSE line
+  received).
+- `LLM_TIMEOUT_SECONDS` → overall request hard ceiling (default `180s`; enforced via request context,
+  NOT `http.Client.Timeout`).
 - `LLM_REASONING_EFFORT` → `reasoning_effort` (`none` disables thinking; `low` is the cheapest
   thinking mode; GLM minimum is `low`, DeepSeek supports `none`).
 - `LLM_MAX_COMPLETION_TOKENS` → `max_completion_tokens` hard cap on output (e.g. `4000`).
-- HTTP client timeout is 90s; a runaway request fails and is not retried automatically.
-Recommended starting point for creative plans: `LLM_REASONING_EFFORT=low`,
-`LLM_MAX_COMPLETION_TOKENS=4000`.
+- `LLM_MAX_THINKING_TOKENS` → `max_thinking_tokens` cap on thinking tokens (e.g. `2048`; `0` = omit).
+- A runaway/stalled request fails cleanly with an explicit idle-timeout or total-timeout error and is
+  not retried automatically.
+
+Recommended starting point for DeepSeek V4.1 Flash creative plans:
+- `LLM_MODEL=deepseek-ai/deepseek-v4.1-flash-1214`
+- `LLM_BASE_URL=https://api-cdn.deploy.com/api/v1` (lower latency outside US)
+- `LLM_REASONING_EFFORT=low`
+- `LLM_MAX_COMPLETION_TOKENS=4000`
+- `LLM_MAX_THINKING_TOKENS=2048`
+- `LLM_FREQUENCY_PENALTY=0.3`
+- `LLM_PRESENCE_PENALTY=0.2`
+- `LLM_STREAM=true`
+- `LLM_TIMEOUT_SECONDS=180`
+- `LLM_IDLE_TIMEOUT_SECONDS=45`
 
 ### Anti-repetition sampling (third-party serving risk)
 Deploy.com serves quantized models with generic sampling defaults; repetition loops are a known

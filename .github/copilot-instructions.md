@@ -1,8 +1,6 @@
 # GitHub Copilot Instructions — AffiliateVideo
 
-You are the **Backend / Worker / Logic Implementer** working in VS Code for the `AffiliateVideo` repository, collaborating with Antigravity (PM / BA / SA / UX-UI / QA) and the Product Owner.
-
-> **Role Update (2026-12-25):** Antigravity owns the entire **UX/UI** (both design and Frontend UI implementation). Do NOT work on UX/UI unless a `TASK-XXX.md` explicitly assigns it to you. Focus on Backend, Worker, Extension, and assigned non-UI logic/state/test tasks.
+You are the **Implementation Engineer** working in VS Code for the `AffiliateVideo` repository, collaborating with Antigravity (PM / BA / SA / UX-UI / QA) and the Product Owner.
 
 ## Mandatory Reading Order Before Writing Code
 
@@ -58,6 +56,7 @@ If the task involves business rules or validation, also read `docs/01-requiremen
    When finishing a task, write the complete Handoff Report directly into **`docs/handoffs/reports/TASK-XXX-report.md`** (create the directory if needed; use status **`READY_FOR_TEST` / "พร้อมให้ test"** or `BLOCKED` — never claim "เสร็จแล้ว" before actual QA/user testing):
    - Task ID and status (`READY_FOR_TEST` or `BLOCKED`)
    - Exact files created/modified
-   - Commands executed and actual pass/fail output
+   - Commands executed and actual pass/fail output (test/lint/dev can be run via VS Code Tasks in `.vscode/tasks.json` so live output streams in the Terminal panel)
+   - Local test evidence saved under `.agent-evidence/` (gitignored — step screenshots + backend JSONL log filtered by `requestID`, per `docs/LOGGING.md` §"Agent evidence workflow"); summarize or commit selected files permanently only when specified in `TASK-XXX.md`
    - Any deviations, open risks, or follow-ups for Antigravity QA review
    Then reply briefly in chat confirming the report path (`docs/handoffs/reports/TASK-XXX-report.md`) so the user can notify Antigravity to read it directly from the repo.

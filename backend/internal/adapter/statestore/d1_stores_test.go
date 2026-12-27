@@ -11,7 +11,7 @@ import (
 
 	"github.com/AtidC/AffiliateVideo/backend/internal/domain"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/character"
-	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/creative"
+	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/prompt"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/generation"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/project"
 )
@@ -175,6 +175,18 @@ func newFakeStateServer() (*fakeStateServer, *httptest.Server) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": id})
 	})
+	mux.HandleFunc("GET /state/runs", func(w http.ResponseWriter, r *http.Request) {
+		projectID := r.URL.Query().Get("projectId")
+		runs := make([]map[string]any, 0)
+		for _, raw := range fake.runs {
+			var body map[string]any
+			_ = json.Unmarshal(raw, &body)
+			if rm, ok := body["run"].(map[string]any); ok && rm["projectId"] == projectID {
+				runs = append(runs, body)
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"runs": runs})
+	})
 	mux.HandleFunc("POST /state/project", func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := readAll(r)
 		var project map[string]any
@@ -320,13 +332,13 @@ func fmtSscanInt(s string, out *int) (int, error) {
 	return 1, nil
 }
 
-func TestD1CreativeStoreRoundTrip(t *testing.T) {
+func TestD1PromptStoreRoundTrip(t *testing.T) {
 	_, srv := newFakeStateServer()
 	defer srv.Close()
-	store := NewD1CreativeStore(srv.URL+"/state", "token")
+	store := NewD1PromptStore(srv.URL+"/state", "token")
 
-	plan := domain.CreativePlan{
-		SchemaVersion: domain.CreativePlanSchemaVersion,
+	plan := domain.VideoPromptPlan{
+		SchemaVersion: domain.PromptPlanSchemaVersion,
 		ProjectID:     "p1",
 		Revision:      1,
 		Status:        "draft",
@@ -334,7 +346,7 @@ func TestD1CreativeStoreRoundTrip(t *testing.T) {
 		Concept:       "morning routine",
 		CreatedAt:     time.Now().UTC(),
 	}
-	if err := store.SavePlan(plan, []domain.CreativeComponent{{
+	if err := store.SavePlan(plan, []domain.PromptComponent{{
 		ID: "p1:concept", ProjectID: "p1", Kind: "concept", Version: 1, Content: "morning routine",
 	}}); err != nil {
 		t.Fatal(err)
@@ -356,7 +368,7 @@ func TestD1CreativeStoreRoundTrip(t *testing.T) {
 		t.Fatalf("latest revision = %d", latest.Revision)
 	}
 
-	if _, err := store.Plan("p2", 0); err != creative.ErrNotFound {
+	if _, err := store.Plan("p2", 0); err != prompt.ErrNotFound {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
 
@@ -445,36 +457,36 @@ func TestD1GenerationStoreRoundTrip(t *testing.T) {
 func TestD1StoresEscapeSpecialCharacters(t *testing.T) {
 	_, srv := newFakeStateServer()
 	defer srv.Close()
-	creativeStore := NewD1CreativeStore(srv.URL+"/state", "token")
+	promptStore := NewD1PromptStore(srv.URL+"/state", "token")
 	generationStore := NewD1GenerationStore(srv.URL+"/state", "token")
 
 	// Project and component IDs containing URL-special characters must round
 	// trip through the query string without breaking the request.
 	projectID := "p:a&b=1 c"
-	plan := domain.CreativePlan{
-		SchemaVersion: domain.CreativePlanSchemaVersion,
+	plan := domain.VideoPromptPlan{
+		SchemaVersion: domain.PromptPlanSchemaVersion,
 		ProjectID:     projectID,
 		Revision:      1,
 		Status:        "draft",
 		ProductTitle:  "Serum",
 		CreatedAt:     time.Now().UTC(),
 	}
-	if err := creativeStore.SavePlan(plan, []domain.CreativeComponent{{
+	if err := promptStore.SavePlan(plan, []domain.PromptComponent{{
 		ID: projectID + ":concept", ProjectID: projectID, Kind: "concept", Version: 1, Content: "x",
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := creativeStore.Plan(projectID, 1)
+	got, err := promptStore.Plan(projectID, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.ProjectID != projectID {
 		t.Fatalf("plan projectID = %q, want %q", got.ProjectID, projectID)
 	}
-	if _, err := creativeStore.Components(projectID); err != nil {
+	if _, err := promptStore.Components(projectID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := creativeStore.ComponentHistory(projectID, "concept:a&b=1"); err != nil {
+	if _, err := promptStore.ComponentHistory(projectID, "concept:a&b=1"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -503,6 +515,13 @@ func TestD1StoresEscapeSpecialCharacters(t *testing.T) {
 	}
 	if byKey.Run.ID != "run-special" {
 		t.Fatalf("byKey run id = %q", byKey.Run.ID)
+	}
+	listed, err := generationStore.ListByProject(projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0].Run.ID != "run-special" {
+		t.Fatalf("listed = %+v", listed)
 	}
 }
 
@@ -687,5 +706,53 @@ func TestD1ProjectAndCharacterStoresEscapeSpecialCharacters(t *testing.T) {
 	}
 	if len(charList) != 1 || charList[0].ID != "char-special" {
 		t.Fatalf("charList = %+v", charList)
+	}
+}
+
+func TestFetchPricingConfig(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/state/pricing" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("X-State-Token") != "tok" {
+			writeFakeError(w, http.StatusUnauthorized, "unauthorized", "bad token")
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"rates": []map[string]any{
+				{
+					"id":                 "happy-wan-r2v:720p:v1",
+					"provider":           "higgsfield",
+					"model":              "alibaba/happy-wan/reference-to-video",
+					"resolution":         "720p",
+					"userPriceSatangSec": 400,
+					"costUsdMicrosSec":   100000,
+					"markupBps":          0,
+					"version":            "v1",
+					"effectiveFrom":      "2026-12-27T00:00:00Z",
+				},
+				{
+					"id":                 "happy-wan-r2v:480p:v1",
+					"provider":           "higgsfield",
+					"model":              "alibaba/happy-wan/reference-to-video",
+					"resolution":         "480p",
+					"userPriceSatangSec": 200,
+					"costUsdMicrosSec":   50000,
+					"markupBps":          0,
+					"version":            "v1",
+					"effectiveFrom":      "2026-12-27T00:00:00Z",
+				},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	cfg, err := FetchPricingConfig(context.Background(), srv.URL+"/state", "tok", "higgsfield", "alibaba/happy-wan/reference-to-video")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.THBPerSecond480p != 200 || cfg.THBPerSecond720p != 400 || cfg.THBPerSecond != 400 || cfg.Version != "v1" {
+		t.Fatalf("cfg = %+v", cfg)
 	}
 }

@@ -72,7 +72,6 @@ func requestLoggingMiddleware(next http.Handler, base *slog.Logger) http.Handler
 		}
 
 		attrs := []any{
-			"event", "http.request",
 			"requestID", requestID,
 			"method", r.Method,
 			"path", r.URL.Path,
@@ -93,8 +92,86 @@ func requestLoggingMiddleware(next http.Handler, base *slog.Logger) http.Handler
 		if errMsg != "" {
 			attrs = append(attrs, "error", errMsg)
 		}
-		base.Log(ctx, level, describeRoute(r.Method, r.URL.Path), attrs...)
+		info := routeLogInfoFor(r.Method, r.URL.Path)
+		attrs = append(attrs, "source", info.source)
+		base.Log(ctx, level, info.msg, attrs...)
 	})
+}
+
+// routeLogInfo pairs the log message with the emitting code location.
+type routeLogInfo struct {
+	msg    string
+	source string
+}
+
+// routeSource returns the handler code location for a route, following the
+// registration table in server.go.
+func routeSource(method, path string) string {
+	switch {
+	case method == http.MethodGet && path == "/healthz":
+		// healthz is an anonymous closure registered in routes().
+		return "server.(*Server).routes"
+	case method == http.MethodPost && strings.HasSuffix(path, "/prompt"):
+		return "server.(*Server).handleGeneratePrompt"
+	case method == http.MethodPost && strings.HasSuffix(path, "/prompt/refine"):
+		return "server.(*Server).handleRefinePrompt"
+	case method == http.MethodGet && strings.Contains(path, "/prompts/"):
+		return "server.(*Server).handleGetPrompt"
+	case method == http.MethodPatch && strings.Contains(path, "/prompt/components/"):
+		return "server.(*Server).handleEditPromptComponent"
+	case method == http.MethodGet && strings.HasSuffix(path, "/prompt/components"):
+		return "server.(*Server).handleListPromptComponents"
+	case method == http.MethodPost && strings.HasSuffix(path, "/prompt/qa-check"):
+		return "server.(*Server).handlePromptQACheck"
+	case method == http.MethodGet && path == "/v1/wallet":
+		return "server.(*Server).handleGetWallet"
+	case method == http.MethodGet && path == "/v1/wallet/transactions":
+		return "server.(*Server).handleWalletTransactions"
+	case method == http.MethodPost && path == "/v1/wallet/topups":
+		return "server.(*Server).handleTopup"
+	case method == http.MethodPost && strings.HasSuffix(path, "/generation-runs"):
+		return "server.(*Server).handleCreateGenerationRun"
+	case method == http.MethodGet && strings.HasSuffix(path, "/generation-runs"):
+		return "server.(*Server).handleListProjectRuns"
+	case method == http.MethodGet && strings.Contains(path, "/estimate"):
+		return "server.(*Server).handleEstimate"
+	case method == http.MethodGet && strings.HasPrefix(path, "/v1/generation-runs/"):
+		return "server.(*Server).handleGetRun"
+	case method == http.MethodPost && strings.HasSuffix(path, "/sync"):
+		return "server.(*Server).handleSyncRun"
+	case method == http.MethodPost && strings.Contains(path, "/retry"):
+		return "server.(*Server).handleRetryScene"
+	case method == http.MethodPost && path == "/v1/uploads/image":
+		return "server.(*Server).handleCreateImageUploadURL"
+	case method == http.MethodPost && path == "/v1/projects":
+		return "server.(*Server).handleCreateProject"
+	case method == http.MethodGet && path == "/v1/projects":
+		return "server.(*Server).handleListProjects"
+	case method == http.MethodGet && matchProjectID(path):
+		return "server.(*Server).handleGetProject"
+	case method == http.MethodPatch && matchProjectID(path):
+		return "server.(*Server).handleUpdateProject"
+	case method == http.MethodGet && path == "/v1/characters":
+		return "server.(*Server).handleListCharacters"
+	case method == http.MethodPost && path == "/v1/characters":
+		return "server.(*Server).handleCreateCharacter"
+	case method == http.MethodGet && matchCharacterID(path):
+		return "server.(*Server).handleGetCharacter"
+	case method == http.MethodPatch && matchCharacterID(path):
+		return "server.(*Server).handleRenameCharacter"
+	case method == http.MethodDelete && matchCharacterID(path):
+		return "server.(*Server).handleDeleteCharacter"
+	default:
+		return "server.requestLoggingMiddleware"
+	}
+}
+
+// routeLogInfoFor returns the log message and source for a request.
+func routeLogInfoFor(method, path string) routeLogInfo {
+	return routeLogInfo{
+		msg:    describeRoute(method, path),
+		source: routeSource(method, path),
+	}
 }
 
 // describeRoute returns a human-readable description of the request action.
@@ -112,20 +189,30 @@ func describeRoute(method, path string) string {
 		return "List projects"
 	case method == http.MethodGet && matchProjectID(path):
 		return "Get project"
-	case method == http.MethodPost && strings.HasSuffix(path, "/creative-preview"):
-		return "Generate creative preview"
-	case method == http.MethodPost && strings.HasSuffix(path, "/refine"):
-		return "Refine creative prompt"
-	case method == http.MethodPost && strings.HasSuffix(path, "/qa-check"):
+	case method == http.MethodPatch && matchProjectID(path):
+		return "Update project"
+	case method == http.MethodPost && strings.HasSuffix(path, "/prompt"):
+		return "Generate video prompt"
+	case method == http.MethodGet && strings.Contains(path, "/prompts/"):
+		return "Get video prompt"
+	case method == http.MethodPatch && strings.Contains(path, "/prompt/components/"):
+		return "Edit prompt component"
+	case method == http.MethodGet && strings.HasSuffix(path, "/prompt/components"):
+		return "List prompt components"
+	case method == http.MethodPost && strings.HasSuffix(path, "/prompt/refine"):
+		return "Refine video prompt"
+	case method == http.MethodPost && strings.HasSuffix(path, "/prompt/qa-check"):
 		return "Run prompt QA check"
 	case method == http.MethodGet && strings.Contains(path, "/estimate"):
 		return "Estimate video cost"
-	case method == http.MethodPost && strings.HasSuffix(path, "/confirm-and-generate"):
-		return "Confirm and generate video"
+	case method == http.MethodPost && strings.HasSuffix(path, "/generation-runs"):
+		return "Create generation run"
+	case method == http.MethodGet && strings.HasSuffix(path, "/generation-runs"):
+		return "List project generation runs"
 	case method == http.MethodGet && strings.Contains(path, "/generation-runs/"):
 		return "Get generation run"
-	case method == http.MethodPost && strings.Contains(path, "/poll"):
-		return "Poll generation run"
+	case method == http.MethodPost && strings.HasSuffix(path, "/sync"):
+		return "Sync generation run"
 	case method == http.MethodPost && strings.Contains(path, "/retry"):
 		return "Retry failed scene"
 	case method == http.MethodGet && path == "/v1/characters":

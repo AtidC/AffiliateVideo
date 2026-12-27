@@ -57,6 +57,63 @@ func (l *D1Ledger) client() *http.Client {
 	return http.DefaultClient
 }
 
+// ioMsg maps a Worker state API path to a short human-readable action.
+func ioMsg(method, path string) string {
+	switch {
+	case strings.HasPrefix(path, "/wallet/"):
+		switch strings.TrimPrefix(path, "/wallet/") {
+		case "reserve":
+			return "Reserve wallet balance"
+		case "capture":
+			return "Capture wallet charge"
+		case "release":
+			return "Release wallet reservation"
+		default:
+			return "Update wallet balance"
+		}
+	case strings.HasPrefix(path, "/wallet"):
+		return "Read wallet balance"
+	case strings.HasPrefix(path, "/transactions"):
+		return "List wallet transactions"
+	case strings.HasPrefix(path, "/project?"):
+		return "Read project from state store"
+	case path == "/project":
+		return "Save project to state store"
+	case strings.HasPrefix(path, "/projects"):
+		return "List projects from state store"
+	case strings.HasPrefix(path, "/character?"):
+		return "Read character from state store"
+	case path == "/character":
+		return "Save character to state store"
+	case strings.HasPrefix(path, "/pricing"):
+		return "Read pricing rates from state store"
+	case strings.HasPrefix(path, "/characters"):
+		return "List characters from state store"
+	case strings.HasPrefix(path, "/plan/approve"):
+		return "Approve creative plan"
+	case strings.HasPrefix(path, "/plan?"):
+		return "Read creative plan from state store"
+	case path == "/plan":
+		return "Save creative plan to state store"
+	case strings.HasPrefix(path, "/components"):
+		return "Read creative components from state store"
+	case strings.HasPrefix(path, "/component-history"):
+		return "Read component history from state store"
+	case strings.HasPrefix(path, "/runs"):
+		return "List generation runs"
+	case strings.HasPrefix(path, "/run/by-key"):
+		return "Find generation run by key"
+	case strings.HasPrefix(path, "/run?"):
+		return "Read generation run from state store"
+	case strings.HasPrefix(path, "/run/update"):
+		return "Update generation run"
+	case strings.HasPrefix(path, "/run"):
+		return "Save generation run to state store"
+	default:
+		return "Call state store"
+	}
+}
+
 func (l *D1Ledger) do(ctx context.Context, method, path string, body any) ([]byte, error) {
 	var rd io.Reader
 	var reqBytes []byte
@@ -81,6 +138,8 @@ func (l *D1Ledger) do(ctx context.Context, method, path string, body any) ([]byt
 	elapsedMs := time.Since(startedAt).Milliseconds()
 	if callErr != nil {
 		logger.LogIO(ctx, logger.IOEvent{
+			Source:    "statestore.(*D1Ledger).do",
+			Msg:       ioMsg(method, path),
 			Target:    "worker_state",
 			Method:    method,
 			URL:       l.BaseURL + path,
@@ -94,6 +153,8 @@ func (l *D1Ledger) do(ctx context.Context, method, path string, body any) ([]byt
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		logger.LogIO(ctx, logger.IOEvent{
+			Source:    "statestore.(*D1Ledger).do",
+			Msg:       ioMsg(method, path),
 			Target:    "worker_state",
 			Method:    method,
 			URL:       l.BaseURL + path,
@@ -111,6 +172,8 @@ func (l *D1Ledger) do(ctx context.Context, method, path string, body any) ([]byt
 		level = slog.LevelError
 	}
 	logger.LogIO(ctx, logger.IOEvent{
+		Source:    "statestore.(*D1Ledger).do",
+		Msg:       ioMsg(method, path),
 		Target:    "worker_state",
 		Method:    method,
 		URL:       l.BaseURL + path,
@@ -169,6 +232,10 @@ func (l *D1Ledger) Wallet(ctx context.Context, userID string) (domain.Wallet, er
 // mutate posts a wallet mutation. The Worker applies the ledger insert and
 // wallet update atomically and enforces the idempotency key.
 func (l *D1Ledger) mutate(ctx context.Context, kind string, userID string, amount domain.Satang, ref, key, desc string, newAvail, newReserved domain.Satang) error {
+	return l.mutateWithFields(ctx, kind, userID, amount, ref, key, desc, newAvail, newReserved, nil)
+}
+
+func (l *D1Ledger) mutateWithFields(ctx context.Context, kind string, userID string, amount domain.Satang, ref, key, desc string, newAvail, newReserved domain.Satang, extra map[string]any) error {
 	body := map[string]any{
 		"userId":      userID,
 		"amount":      int64(amount),
@@ -179,6 +246,9 @@ func (l *D1Ledger) mutate(ctx context.Context, kind string, userID string, amoun
 			"available": int64(newAvail),
 			"reserved":  int64(newReserved),
 		},
+	}
+	for k, v := range extra {
+		body[k] = v
 	}
 	_, err := l.do(ctx, http.MethodPost, "/wallet/"+kind, body)
 	if err != nil {
@@ -243,7 +313,11 @@ func (l *D1Ledger) Capture(ctx context.Context, userID string, reserved, actual 
 		return 0, ErrInsufficientFunds
 	}
 	released := reserved - actual
-	if err := l.mutate(ctx, "capture", userID, -actual, ref, key, "capture actual usage", w.Available+released, w.Reserved-reserved); err != nil {
+	extra := map[string]any{
+		"reserved": int64(reserved),
+		"actual":   int64(actual),
+	}
+	if err := l.mutateWithFields(ctx, "capture", userID, -actual, ref, key, "capture actual usage", w.Available+released, w.Reserved-reserved, extra); err != nil {
 		return 0, err
 	}
 	return released, nil

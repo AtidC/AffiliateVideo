@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { handleState } from '../src/state.js';
+import { handleProviderConfig } from '../src/provider_config.js';
 
 // Minimal in-memory D1 stub. Supports the prepared statements used by
 // state.js: first(), all(), run() and batch(). SQL matching is loose
@@ -16,6 +17,7 @@ function fakeDB() {
     generation_scenes: [],
     projects: [],
     character_assets: [],
+    pricing_rates: [],
   };
   let txSeq = 0;
 
@@ -86,6 +88,13 @@ function fakeDB() {
               .sort((a, b) => a.version - b.version),
           };
         }
+        if (sql.includes('FROM generation_runs WHERE project_id = ?')) {
+          const rows = tables.generation_runs
+            .filter((r) => r.project_id === bound[0])
+            .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : (a.id < b.id ? 1 : -1)))
+            .slice(0, bound[1]);
+          return { results: rows };
+        }
         if (sql.includes('FROM generation_scenes')) {
           return {
             results: tables.generation_scenes
@@ -104,6 +113,28 @@ function fakeDB() {
             rows = rows.filter((r) => (r.product_title || '').includes(needle));
           }
           rows = rows.sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
+          return { results: rows };
+        }
+        if (sql.includes('FROM pricing_rates')) {
+          let rows = tables.pricing_rates.filter((r) => r.is_active === 1);
+          let bIdx = 0;
+          if (sql.includes('provider = ?')) {
+            const provider = bound[bIdx++];
+            rows = rows.filter((r) => r.provider === provider);
+          }
+          if (sql.includes('model = ?')) {
+            const model = bound[bIdx++];
+            rows = rows.filter((r) => r.model === model);
+          }
+          rows = rows.sort((a, b) =>
+            a.effective_from < b.effective_from
+              ? 1
+              : a.effective_from > b.effective_from
+                ? -1
+                : a.updated_at < b.updated_at
+                  ? 1
+                  : -1,
+          );
           return { results: rows };
         }
         if (sql.includes('FROM character_assets')) {
@@ -200,9 +231,11 @@ function fakeDB() {
       return makeStatement(sql);
     },
     async batch(stmts) {
-      // Emulate the unique idempotency indexes enforced by D1.
+      // Emulate the primary key and unique idempotency indexes enforced by D1.
       const seen = new Set();
+      const seenTxIds = new Set();
       for (const r of tables.wallet_transactions) {
+        if (r.id) seenTxIds.add(r.id);
         if (r.idempotency_key) seen.add('tx:' + r.idempotency_key);
       }
       for (const r of tables.generation_runs) {
@@ -212,6 +245,13 @@ function fakeDB() {
         const sql = s && s.sql;
         if (!sql) continue;
         if (sql.includes('INSERT INTO wallet_transactions')) {
+          const id = s._bound && s._bound[0];
+          if (id) {
+            if (seenTxIds.has(id)) {
+              throw new Error('UNIQUE constraint failed: wallet_transactions.id');
+            }
+            seenTxIds.add(id);
+          }
           const key = s._bound && s._bound[5];
           if (key) {
             if (seen.has('tx:' + key)) {
@@ -288,7 +328,9 @@ test('wallet reserve then capture works with STATE_DB only', async () => {
   assert.equal(tx.status, 200);
   const body = await tx.json();
   assert.equal(body.transactions.length, 2);
-  assert.deepEqual(body.transactions.map((t) => t.type), ['capture', 'reserve']);
+  assert.deepEqual([...body.transactions.map((t) => t.type)].sort(), ['capture', 'reserve']);
+  assert.deepEqual(body.transactions.map((t) => t.referenceId), ['run-1', 'run-1']);
+  assert.notEqual(body.transactions[0].id, body.transactions[1].id);
 });
 
 test('duplicate wallet idempotency key returns 409', async () => {
@@ -434,6 +476,54 @@ test('run by-key lookup works with STATE_DB only', async () => {
   );
   assert.equal(res.status, 200);
   assert.equal((await res.json()).id, 'run-1');
+});
+
+test('listRuns returns all runs for a project newest first with scenes', async () => {
+  const db = fakeDB();
+  const env = stateEnv(db);
+  await handleState(post('/run', {
+    run: {
+      id: 'run-old', projectId: 'p1', ownerId: 'u1', planRevision: 1,
+      estimate: 7000, reserved: 7000, actual: 7000, status: 'succeeded',
+      idempotencyKey: 'k-old', createdAt: '2026-12-25T00:00:00Z', updatedAt: '2026-12-25T00:01:00Z',
+    },
+    scenes: [{
+      id: 'run-old-scene-01', runId: 'run-old', sceneId: 'scene-01',
+      providerJobId: 'j1', status: 'succeeded', outputUri: 'https://cdn/1.mp4',
+      durationSeconds: 10, actualCost: 7000, updatedAt: '2026-12-25T00:01:00Z',
+    }],
+  }), env);
+  await handleState(post('/run', {
+    run: {
+      id: 'run-new', projectId: 'p1', ownerId: 'u1', planRevision: 2,
+      estimate: 10500, reserved: 10500, actual: 10500, status: 'succeeded',
+      idempotencyKey: 'k-new', createdAt: '2026-12-26T00:00:00Z', updatedAt: '2026-12-26T00:02:00Z',
+    },
+    scenes: [{
+      id: 'run-new-scene-01', runId: 'run-new', sceneId: 'scene-01',
+      providerJobId: 'j2', status: 'succeeded', outputUri: 'https://cdn/2.mp4',
+      durationSeconds: 15, actualCost: 10500, updatedAt: '2026-12-26T00:02:00Z',
+    }],
+  }), env);
+  await handleState(post('/run', {
+    run: {
+      id: 'run-other', projectId: 'p2', ownerId: 'u1', planRevision: 1,
+      estimate: 7000, reserved: 7000, actual: 0, status: 'processing',
+      idempotencyKey: 'k-other', createdAt: '2026-12-27T00:00:00Z', updatedAt: '2026-12-27T00:00:00Z',
+    },
+    scenes: [],
+  }), env);
+
+  const res = await handleState(
+    new Request('https://worker.test/state/runs?projectId=p1', { headers: { 'X-State-Token': 'test-token' } }),
+    env,
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.runs.length, 2);
+  assert.deepEqual(body.runs.map((r) => r.run.id), ['run-new', 'run-old']);
+  assert.equal(body.runs[0].scenes[0].outputUri, 'https://cdn/2.mp4');
+  assert.equal(body.runs[1].scenes[0].outputUri, 'https://cdn/1.mp4');
 });
 
 test('run update upserts estimate, reserved, actual, status, request, outstanding and reconciled', async () => {
@@ -616,4 +706,107 @@ test('character with NULL consent columns returns null timestamps', async () => 
   const body = await res.json();
   assert.equal(body.consentAcceptedAt, null);
   assert.equal(body.deletedAt, null);
+});
+
+test('provider-config returns new LLM tuning vars and enforces token', async () => {
+  const env = {
+    STATE_TOKEN: 'test-token',
+    LLM_API_KEY: 'sk-secret',
+    LLM_MODEL: 'deepseek-ai/deepseek-v4.1-flash-1214',
+    LLM_STREAM: 'true',
+    LLM_MAX_THINKING_TOKENS: '2048',
+    LLM_TIMEOUT_SECONDS: '180',
+    LLM_IDLE_TIMEOUT_SECONDS: '45',
+  };
+  const req = () => new Request('https://worker.test/provider-config', {
+    headers: { 'X-State-Token': 'test-token' },
+  });
+
+  const res = await handleProviderConfig(req(), env);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.llm.model, 'deepseek-ai/deepseek-v4.1-flash-1214');
+  assert.equal(body.llm.stream, 'true');
+  assert.equal(body.llm.maxThinkingTokens, '2048');
+  assert.equal(body.llm.timeoutSeconds, '180');
+  assert.equal(body.llm.idleTimeoutSeconds, '45');
+
+  // Invalid or missing token must be rejected.
+  const bad = await handleProviderConfig(
+    new Request('https://worker.test/provider-config', { headers: { 'X-State-Token': 'wrong' } }),
+    env,
+  );
+  assert.equal(bad.status, 401);
+  const missing = await handleProviderConfig(
+    new Request('https://worker.test/provider-config'),
+    env,
+  );
+  assert.equal(missing.status, 401);
+});
+
+test('getPricing returns active rates filtered by provider and model', async () => {
+  const db = fakeDB();
+  db._tables.pricing_rates.push(
+    {
+      id: 'happy-wan-r2v:480p:v1',
+      provider: 'higgsfield',
+      model: 'alibaba/happy-wan/reference-to-video',
+      resolution: '480p',
+      user_price_satang_sec: 200,
+      cost_usd_micros_sec: 50000,
+      markup_bps: 0,
+      version: 'v1',
+      is_active: 1,
+      effective_from: '2026-12-27T00:00:00Z',
+      effective_to: null,
+      notes: '480p rate',
+      updated_at: '2026-12-27T00:00:00Z',
+    },
+    {
+      id: 'happy-wan-r2v:720p:v1',
+      provider: 'higgsfield',
+      model: 'alibaba/happy-wan/reference-to-video',
+      resolution: '720p',
+      user_price_satang_sec: 400,
+      cost_usd_micros_sec: 100000,
+      markup_bps: 0,
+      version: 'v1',
+      is_active: 1,
+      effective_from: '2026-12-27T00:00:00Z',
+      effective_to: null,
+      notes: '720p rate',
+      updated_at: '2026-12-27T00:00:00Z',
+    },
+    {
+      id: 'happy-wan-r2v:720p:old',
+      provider: 'higgsfield',
+      model: 'alibaba/happy-wan/reference-to-video',
+      resolution: '720p',
+      user_price_satang_sec: 700,
+      cost_usd_micros_sec: 100000,
+      markup_bps: 0,
+      version: 'v0',
+      is_active: 0,
+      effective_from: '2026-01-01T00:00:00Z',
+      effective_to: '2026-12-26T23:59:59Z',
+      notes: 'retired',
+      updated_at: '2026-01-01T00:00:00Z',
+    },
+  );
+  const res = await handleState(
+    new Request(
+      'https://worker.test/state/pricing?provider=higgsfield&model=alibaba/happy-wan/reference-to-video',
+      { headers: { 'X-State-Token': 'test-token' } },
+    ),
+    stateEnv(db),
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.rates.length, 2);
+  const r480 = body.rates.find((r) => r.resolution === '480p');
+  const r720 = body.rates.find((r) => r.resolution === '720p');
+  assert.equal(r480.userPriceSatangSec, 200);
+  assert.equal(r480.costUsdMicrosSec, 50000);
+  assert.equal(r720.userPriceSatangSec, 400);
+  assert.equal(r720.costUsdMicrosSec, 100000);
 });

@@ -66,12 +66,12 @@ describe('projectActionTarget', () => {
     for (const status of ['generating', 'completed', 'failed', 'draft']) {
       const target = projectActionTarget(project({ status }));
       expect(target.label).toBe('เปิดรีวิว Prompt');
-      expect(target.to).toBe('/projects/proj-1/preview');
+      expect(target.to).toBe('/projects/proj-1/prompt');
     }
   });
 
   it('escapes special characters in ids', () => {
     const target = projectActionTarget(project({ id: 'p:a&b=1', status: 'draft' }));
-    expect(target.to).toBe('/projects/p%3Aa%26b%3D1/preview');
+    expect(target.to).toBe('/projects/p%3Aa%26b%3D1/prompt');
   });
 });

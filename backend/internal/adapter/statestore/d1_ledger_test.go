@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -52,6 +53,8 @@ func newMockStateServer(t *testing.T) *mockStateServer {
 		var body struct {
 			UserId      string `json:"userId"`
 			Amount      int64  `json:"amount"`
+			Reserved    *int64 `json:"reserved"`
+			Actual      *int64 `json:"actual"`
 			Ref         string `json:"ref"`
 			Key         string `json:"key"`
 			Description string `json:"description"`
@@ -63,6 +66,18 @@ func newMockStateServer(t *testing.T) *mockStateServer {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/capture") {
+			if body.Reserved == nil || body.Actual == nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":{"code":"invalid_request","message":"integer reserved and actual are required"}}`))
+				return
+			}
+			if *body.Actual < 0 || *body.Actual > *body.Reserved {
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				_, _ = w.Write([]byte(`{"error":{"code":"invalid_amount","message":"actual must be within [0, reserved]"}}`))
+				return
+			}
 		}
 		m.mu.Lock()
 		defer m.mu.Unlock()

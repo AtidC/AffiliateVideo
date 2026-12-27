@@ -1,4 +1,4 @@
-.PHONY: test test-backend test-web test-worker test-app lint lint-backend lint-web lint-app dev-backend backend-log-tail backend-log-grep dev-web web-build web-serve csv-peek csv-count csv-cols csv-search
+.PHONY: test test-backend test-web test-worker test-app lint lint-backend lint-web lint-app dev-backend backend-log-tail backend-log-grep evidence-log evidence-log-grep dev-web web-build web-serve csv-peek csv-count csv-cols csv-search
 
 # Shopee product feed CSV to inspect
 CSV_FILE ?= data/shopee/1006_200101_Product Feed All Global Category_20261218T060217_1.csv
@@ -58,7 +58,7 @@ lint-app:
 	cd app && flutter analyze
 
 dev-backend:
-	cd backend && { set -a; [ -f ../.env ] && . ../.env; set +a; } && LOG_FILE="$(BACKEND_LOG_FILE)" CGO_ENABLED=0 go run ./cmd/api
+	cd backend && { set -a; [ -f ../.env ] && . ../.env; set +a; } && LOG_FILE="$(BACKEND_LOG_FILE)" CGO_ENABLED=0 go run ./cmd/api | jq '.'
 
 backend-log-tail:
 	@tail -f "$(BACKEND_LOG_FILE)"
@@ -66,6 +66,25 @@ backend-log-tail:
 backend-log-grep:
 	@test -n "$(BACKEND_LOG_REQUEST_ID)" || { echo "usage: make backend-log-grep BACKEND_LOG_REQUEST_ID=<requestID>"; exit 1; }
 	@grep "$(BACKEND_LOG_REQUEST_ID)" "$(BACKEND_LOG_FILE)"
+
+# Copy the backend JSONL log into the workspace so VS Code agents
+# (e.g. Antigravity) can read it. The evidence dir is gitignored.
+EVIDENCE_DIR ?= .agent-evidence
+evidence-log:
+	@mkdir -p "$(EVIDENCE_DIR)"
+	@if [ -f "$(BACKEND_LOG_FILE)" ]; then \
+		cp "$(BACKEND_LOG_FILE)" "$(EVIDENCE_DIR)/backend-log.jsonl"; \
+		echo "copied $(BACKEND_LOG_FILE) -> $(EVIDENCE_DIR)/backend-log.jsonl"; \
+	else \
+		echo "no backend log at $(BACKEND_LOG_FILE) (start it with: make dev-backend)"; \
+	fi
+
+# Save one requestID's log lines into the evidence dir.
+evidence-log-grep:
+	@test -n "$(BACKEND_LOG_REQUEST_ID)" || { echo "usage: make evidence-log-grep BACKEND_LOG_REQUEST_ID=<requestID>"; exit 1; }
+	@test -f "$(BACKEND_LOG_FILE)" || { echo "no backend log at $(BACKEND_LOG_FILE) (start it with: make dev-backend)"; exit 1; }
+	@mkdir -p "$(EVIDENCE_DIR)"
+	@grep "$(BACKEND_LOG_REQUEST_ID)" "$(BACKEND_LOG_FILE)" | tee "$(EVIDENCE_DIR)/backend-log-$(BACKEND_LOG_REQUEST_ID).jsonl"
 
 # Run the Web Project (Vite + React) and open its URL in Brave.
 # Loads the Shopee Extractor extension automatically via --load-extension.

@@ -59,7 +59,7 @@ html {
   --touch-min: 2.65rem;
 
   /* Alias legacy variables so screens that are not refactored yet
-     (CreativePreviewScreen, WalletScreen, ProductInputScreen) pick up the
+     (PromptStudioScreen, WalletScreen, CreateProjectScreen) pick up the
      new theme automatically without breaking. */
   --primary: var(--color-primary);
   --primary-soft: var(--color-primary-soft);
