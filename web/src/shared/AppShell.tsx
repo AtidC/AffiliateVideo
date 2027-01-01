@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Icon, type IconName } from './ui/Icon';
 import { Stepper, getCreationStep } from './ui/Stepper';
+import { useAuth } from '../core/auth/AuthContext';
 import { formatWalletPill, useWallet } from '../features/wallet/WalletContext';
 
 export interface TopbarOverride {
@@ -39,7 +40,7 @@ interface Destination {
 
 const destinations: Destination[] = [
   { label: 'สร้างวิดีโอ', icon: 'plusCircle', path: '/create' },
-  { label: 'โปรเจกต์', icon: 'projects', path: '/projects' },
+  { label: 'วิดีโอของฉัน', icon: 'video', path: '/videos' },
   { label: 'กระเป๋าเงิน', icon: 'wallet', path: '/wallet' },
   { label: 'ตัวละครของฉัน', icon: 'character', path: '/characters' },
 ];
@@ -51,7 +52,7 @@ const destinations: Destination[] = [
 export function shouldShowBottomNav(pathname: string): boolean {
   return (
     pathname === '/create' ||
-    pathname === '/projects' ||
+    pathname === '/videos' ||
     pathname === '/wallet' ||
     pathname === '/characters'
   );
@@ -60,6 +61,46 @@ export function shouldShowBottomNav(pathname: string): boolean {
 function isCreationSubRoute(pathname: string): boolean {
   const step = getCreationStep(pathname);
   return step !== null && step >= 2;
+}
+
+function readLocationFrom(state: unknown): string | null {
+  if (!state || typeof state !== 'object') return null;
+  const from = (state as { from?: unknown }).from;
+  if (typeof from !== 'string') return null;
+  if (!from.startsWith('/') || from.startsWith('//')) return null;
+  return from;
+}
+
+/**
+ * Resolves the destination of the topbar back button for creation sub-routes.
+ * On `/prompt`, honors `location.state.from` (persists across reloads), falls
+ * back to the previous in-app pathname, and defaults to `/videos`.
+ */
+export function resolveBackTarget(
+  pathname: string,
+  state: unknown,
+  previousPathname?: string | null,
+): string {
+  if (getCreationStep(pathname) === 2) {
+    const from = readLocationFrom(state);
+    if (from && from.split('?')[0] !== pathname) {
+      return from;
+    }
+    if (previousPathname === '/create') return '/create';
+    if (previousPathname === '/videos') return '/videos';
+    if (previousPathname && previousPathname.includes('/result')) {
+      return previousPathname;
+    }
+    return '/videos';
+  }
+  return '/videos';
+}
+
+function backButtonTitle(target: string): string {
+  if (target === '/create') return 'กลับไปหน้าสร้างวิดีโอ';
+  if (target.startsWith('/videos')) return 'กลับไปหน้าวิดีโอของฉัน';
+  if (target.includes('/result')) return 'กลับไปหน้าผลลัพธ์วิดีโอ';
+  return 'ย้อนกลับ';
 }
 
 const SIDEBAR_EXPAND_MIN_WIDTH = 1653;
@@ -72,6 +113,7 @@ function readShouldCollapseSidebar(): boolean {
 export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { authEnabled, user, signOut } = useAuth();
   const { wallet, loading, error } = useWallet();
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
     readShouldCollapseSidebar,
@@ -80,6 +122,21 @@ export function AppShell() {
   const creationStep = getCreationStep(location.pathname);
   const showBottomNav = shouldShowBottomNav(location.pathname);
   const showBack = isCreationSubRoute(location.pathname);
+  const pathHistoryRef = useRef<{ current: string; previous: string | null }>({
+    current: location.pathname,
+    previous: null,
+  });
+  if (pathHistoryRef.current.current !== location.pathname) {
+    pathHistoryRef.current = {
+      current: location.pathname,
+      previous: pathHistoryRef.current.current,
+    };
+  }
+  const backTarget = resolveBackTarget(
+    location.pathname,
+    location.state,
+    pathHistoryRef.current.previous,
+  );
   const pillText = formatWalletPill(wallet, loading, error);
   const walletLive = error === null && wallet !== null;
   const resolvedTitle = topbarOverride?.title ?? pageTitle(location.pathname);
@@ -190,6 +247,33 @@ export function AppShell() {
             + เติมเงินขั้นต่ำ ฿100
           </button>
         </div>
+
+        {authEnabled && user && (
+          <>
+            <button
+              type="button"
+              className="shell-account-mini"
+              title="ออกจากระบบ"
+              aria-label="ออกจากระบบ"
+              onClick={signOut}
+            >
+              <Icon name="logOut" size={16} />
+            </button>
+            <div className="shell-account">
+              <div className="shell-account__email" title={user.email}>
+                {user.email || 'บัญชีผู้ใช้'}
+              </div>
+              <button
+                type="button"
+                className="shell-account__logout"
+                onClick={signOut}
+              >
+                <Icon name="logOut" size={14} />
+                <span>ออกจากระบบ</span>
+              </button>
+            </div>
+          </>
+        )}
       </aside>
 
       <main
@@ -202,7 +286,8 @@ export function AppShell() {
                 <button
                   type="button"
                   className="shell-topbar__back"
-                  onClick={() => navigate(creationStep === 2 ? '/create' : '/projects')}
+                  onClick={() => navigate(backTarget)}
+                  title={backButtonTitle(backTarget)}
                   aria-label="ย้อนกลับ"
                 >
                   <Icon name="chevronLeft" size={18} />
@@ -274,7 +359,7 @@ export function AppShell() {
 
 function pageTitle(pathname: string): string {
   if (pathname === '/create') return 'สร้างวิดีโอใหม่';
-  if (pathname === '/projects') return 'โปรเจกต์ของฉัน';
+  if (pathname === '/videos') return 'วิดีโอของฉัน';
   if (pathname === '/wallet') return 'กระเป๋าเงินของฉัน';
   if (pathname === '/characters') return 'ตัวละครของฉัน';
   if (pathname.includes('/prompt')) {
@@ -284,7 +369,7 @@ function pageTitle(pathname: string): string {
     return 'กำลังสร้างวิดีโอ';
   }
   if (pathname.includes('/result')) {
-    return 'วิดีโอและใบเสร็จ';
+    return 'ผลลัพธ์วิดีโอ';
   }
   return 'AffiliateVideo';
 }
@@ -293,6 +378,9 @@ function pageSubtitle(pathname: string): string | null {
   if (pathname === '/create') {
     return 'เปิดหน้าสินค้า Shopee ค้างไว้ แล้วสลับกลับมาที่แอปเพื่อดึงข้อมูลอัตโนมัติ';
   }
+  if (pathname === '/videos') {
+    return 'เปิดดู ดาวน์โหลด หรือกลับไปแก้ไข Prompt ของแต่ละวิดีโอ';
+  }
   if (pathname.includes('/prompt')) {
     return 'ตรวจสอบ แก้ไข และยืนยันราคาในขั้นตอนเดียวก่อนเริ่ม Generate';
   }
@@ -300,7 +388,7 @@ function pageSubtitle(pathname: string): string | null {
     return 'ระบบอัปเดตสถานะอัตโนมัติทุก 8 วินาทีจนสร้างเสร็จ';
   }
   if (pathname.includes('/result')) {
-    return 'ดาวน์โหลดวิดีโอและตรวจสอบใบเสร็จค่าใช้จ่าย';
+    return 'เปิดดู ดาวน์โหลด ตรวจสอบข้อมูล และจดโน้ตแต่ละ Take';
   }
   return null;
 }

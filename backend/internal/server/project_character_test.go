@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/AtidC/AffiliateVideo/backend/internal/domain"
 )
@@ -241,17 +242,25 @@ func TestProjectLatestSyncBestEffort(t *testing.T) {
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &project)
 
-	// Creative preview syncs latestPlanRevision (best-effort).
+	// Creative preview syncs latestPlanRevision (best-effort, async since the
+	// 201 response must not wait on the project update).
 	if rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/"+project.ID+"/prompt", "u1", map[string]any{"productTitle": "Serum"}); rec.Code != http.StatusCreated {
 		t.Fatalf("preview status = %d", rec.Code)
 	}
-	rec = doJSONWithUser(t, h, http.MethodGet, "/v1/projects/"+project.ID, "u1", nil)
 	var got struct {
 		LatestPlanRevision int    `json:"latestPlanRevision"`
 		LatestRunID        string `json:"latestRunId"`
 		Status             string `json:"status"`
 	}
-	_ = json.Unmarshal(rec.Body.Bytes(), &got)
+	deadline := time.Now().Add(1 * time.Second)
+	for {
+		rec = doJSONWithUser(t, h, http.MethodGet, "/v1/projects/"+project.ID, "u1", nil)
+		_ = json.Unmarshal(rec.Body.Bytes(), &got)
+		if got.LatestPlanRevision == 1 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if got.LatestPlanRevision != 1 {
 		t.Fatalf("latestPlanRevision = %d, want 1", got.LatestPlanRevision)
 	}

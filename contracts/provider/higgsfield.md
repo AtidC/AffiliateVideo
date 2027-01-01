@@ -27,9 +27,10 @@ Official references:
 
 **App-level `image_urls` quota (enforced by Web + Go Backend):**
 - API maximum: `50` `image_urls` per request.
-- **Product Reference Images:** mandatory **min `1`**, **max `49`** (enforced to reserve 1 slot).
-- **Character Sheet Reference Image:** **`0–1`** (1 slot reserved).
+- **Product Reference Images:** mandatory **min `1`**, **max `49`** in adapter (`1–10` in app UI).
+- **Character Sheet Reference Image:** **`0–5`**.
 - Total submitted `image_urls`: **`1–50`**.
+- **Audio quota:** `voice_audio ≤ 7`, total `audio_urls ≤ 10`.
 
 ## Request body (Happy Wan R2V)
 ```json
@@ -74,4 +75,38 @@ directly to provider storage — the server never stores the image.
 
 ## Status in this repo
 - Adapter: `backend/internal/adapter/video/higgsfield.go` (+ `higgsfield_upload.go` for presigned uploads)
+- Image adapter: `backend/internal/adapter/image/higgsfield.go` (Storyboard Shot Grid)
 - No API key provisioned yet → returns `ErrNotConfigured`; tested with mock HTTP server.
+
+## Storyboard Shot Grid Image Generation (Muse Image 2.0)
+
+Used solely to generate a single multi-panel Storyboard Shot Grid keyframe image from `LLM_CREATIVE`'s `shots[]` to serve as `@Image1` for Happy Wan R2V (locking character face, hair, and real body proportions instead of borrowing body shape from store-model product images).
+
+### Configuration
+- Default model: `meta/muse-image-2.0/edit` (configurable via `HF_IMAGE_MODEL` in env / Worker `/provider-config`)
+- Default resolution: `"2k"` (configurable via `HF_IMAGE_RESOLUTION`)
+- Enable toggle: `HF_IMAGE_ENABLED` (default enabled whenever `HF_API_KEY_ID` + `HF_API_KEY_SECRET` are configured)
+
+### Submit
+- `POST https://api.higgsfield.ai/{model}`
+- Headers:
+  - `Authorization: Key ${HF_API_KEY_ID}:${HF_API_KEY_SECRET}`
+  - `Content-Type: application/json`
+- Body (flat JSON):
+```json
+{
+  "prompt": "...",
+  "image_urls": ["https://..."],
+  "resolution": "2k",
+  "aspect_ratio": "9:16"
+}
+```
+  - Up to `10` reference URLs in `image_urls` (character image slots reserved first, then product images).
+  - If `HF_IMAGE_MODEL` points to an `image-to-image` model (e.g. single-image endpoint), the adapter sends singular `"image_url": image_urls[0]` instead of `"image_urls"`.
+  - If `HF_IMAGE_MODEL` points to a `text-to-image` model, reference image fields are omitted.
+
+### Poll & Lifecycle
+- `GET https://api.higgsfield.ai/requests/{request_id}/status`
+- Statuses: `queued`, `in_progress`, `completed`, `failed`, `nsfw`, `canceled`
+- Completed image URL extracted defensively from `images[0].url`, `payload.images[0].url`, `image.url`, or `payload.image.url`.
+- If `status == "completed"` without a usable image URL, treat as `failed`.

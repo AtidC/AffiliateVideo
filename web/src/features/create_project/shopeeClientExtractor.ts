@@ -18,6 +18,7 @@ export interface ShopeeProduct {
   title: string;
   images: string[];
   media: ShopeeMedia[];
+  videos?: string[];
   description?: string;
 }
 

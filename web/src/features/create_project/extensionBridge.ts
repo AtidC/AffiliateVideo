@@ -13,7 +13,11 @@ export interface ShopeeExtensionSnapshot {
   title: string;
   description: string;
   media: ShopeeExtensionMedia[];
+  videos?: string[];
 }
+
+const SUSERCONTENT_MP4_RE =
+  /^https:\/\/[^/?#]+\.susercontent\.com\/[^?#]*\.mp4(?:[?#].*)?$/i;
 
 export interface ShopeeExtensionBridge {
   connect(onSnapshot: (snapshot: ShopeeExtensionSnapshot) => void, onError: (error: string) => void): () => void;
@@ -40,7 +44,8 @@ export function snapshotSignature(snapshot: ShopeeExtensionSnapshot): string {
   const mediaKey = snapshot.media
     .map((m) => (m.hash || m.url || '').trim())
     .join(',');
-  return `${snapshot.shopId}|${snapshot.itemId}|${snapshot.title.trim()}|${mediaKey}`;
+  const videoKey = (snapshot.videos ?? []).map((u) => u.trim()).join(',');
+  return `${snapshot.shopId}|${snapshot.itemId}|${snapshot.title.trim()}|${mediaKey}|${videoKey}`;
 }
 
 export function snapshotToProduct(snapshot: ShopeeExtensionSnapshot): ShopeeProduct {
@@ -53,12 +58,20 @@ export function snapshotToProduct(snapshot: ShopeeExtensionSnapshot): ShopeeProd
       return hash ? { hash, url: shopeeImageUrl(hash) } : null;
     })
     .filter((m): m is { hash: string; url: string } => m !== null);
+  const videos = [
+    ...new Set(
+      (snapshot.videos ?? [])
+        .map((u) => (typeof u === 'string' ? u.trim() : ''))
+        .filter((u) => SUSERCONTENT_MP4_RE.test(u)),
+    ),
+  ];
   return {
     shopId: snapshot.shopId,
     itemId: snapshot.itemId,
     title,
     images: media.map((m) => m.url),
     media,
+    ...(videos.length > 0 ? { videos } : {}),
     description: snapshot.description.length > 0 ? snapshot.description : undefined,
   };
 }

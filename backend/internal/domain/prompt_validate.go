@@ -57,11 +57,32 @@ func (p VideoPromptPlan) validateV2() error {
 		if s.EndSec <= s.StartSec {
 			return fmt.Errorf("shots[%d].endSec must be greater than startSec", i)
 		}
-		if strings.TrimSpace(s.Action) == "" {
-			return fmt.Errorf("shots[%d].action is required", i)
-		}
-		if strings.TrimSpace(s.Camera) == "" {
-			return fmt.Errorf("shots[%d].camera is required", i)
+		if len(s.Beats) >= 1 {
+			for j, b := range s.Beats {
+				bt := strings.ToLower(strings.TrimSpace(b.Type))
+				switch bt {
+				case BeatTypeDirection, BeatTypeLine, BeatTypeAction, BeatTypeSFX:
+				default:
+					return fmt.Errorf("shots[%d].beats[%d].type must be direction, line, action, or sfx", i, j)
+				}
+				if strings.TrimSpace(b.Text) == "" {
+					return fmt.Errorf("shots[%d].beats[%d].text is required", i, j)
+				}
+				if mode := strings.ToLower(strings.TrimSpace(b.Mode)); mode != "" {
+					switch mode {
+					case BeatModeSynced, BeatModeOffscreen, BeatModeVO, BeatModeInnerMonologue:
+					default:
+						return fmt.Errorf("shots[%d].beats[%d].mode must be synced, offscreen, vo, or inner_monologue", i, j)
+					}
+				}
+			}
+		} else {
+			if strings.TrimSpace(s.Action) == "" {
+				return fmt.Errorf("shots[%d].action is required", i)
+			}
+			if strings.TrimSpace(s.Camera) == "" {
+				return fmt.Errorf("shots[%d].camera is required", i)
+			}
 		}
 	}
 	return nil

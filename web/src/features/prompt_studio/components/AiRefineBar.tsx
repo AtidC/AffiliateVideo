@@ -13,6 +13,7 @@ const QA_CATEGORY_LABELS: Record<string, string> = {
   object_count: 'จำนวนวัตถุ',
   continuity: 'ความต่อเนื่อง',
   physics: 'ฟิสิกส์',
+  factuality: 'ข้อเท็จจริงสินค้า',
   other: 'อื่น ๆ',
 };
 
@@ -102,20 +103,6 @@ export function AiRefineBar({
             ตรวจ Physics &amp; Continuity (AI)
           </Button>
         )}
-      </div>
-
-      <div className="studio-refine__chips">
-        {QUICK_CHIPS.map((chip) => (
-          <button
-            key={chip}
-            type="button"
-            className="studio-refine__chip"
-            disabled={refining}
-            onClick={() => setFeedback(chip)}
-          >
-            {chip}
-          </button>
-        ))}
       </div>
 
       {refining && (

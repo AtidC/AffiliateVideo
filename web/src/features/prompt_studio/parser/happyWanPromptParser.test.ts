@@ -126,7 +126,7 @@ describe('parseHappyWanPrompt', () => {
 
   it('exposes the documented limits', () => {
     expect(MAX_PROMPT_CHARS).toBe(25000);
-    expect(MAX_PRODUCT_IMAGES).toBe(49);
+    expect(MAX_PRODUCT_IMAGES).toBe(10);
     expect(MAX_TOTAL_IMAGES).toBe(50);
   });
 });
@@ -293,5 +293,34 @@ describe('parseHappyWanPrompt — Go assembler output (guide §3)', () => {
     });
     expect(parsed.guardrailsRaw).toContain('never speak while food, liquid');
     expect(parsed.negativePrompt).toContain('No on-frame subtitles');
+  });
+
+  it('parses @Image, @Video, and @Audio entries in [REFERENCE MAPPING]', () => {
+    const prompt = [
+      '[OVERVIEW]',
+      'Demo video.',
+      '',
+      '[REFERENCE MAPPING]',
+      '- @Image1:',
+      '  Role: Product reference',
+      '  Retain: Shape and logo',
+      '  Ignore: Store badge',
+      '- @Video1:',
+      '  Role: Reference video (00:05–00:10)',
+      '  Retain: Demo hand motion',
+      '  Ignore: Original product and audio',
+      '- @Audio1:',
+      '  Role: Character voice reference',
+      '  Retain: Voice timbre',
+      '  Ignore: Original words',
+      '',
+      '[SHOT 1 (0.0–5.0s) — HOOK]',
+      '- Action: Follow @Video1 demo',
+      '- Camera: MCU',
+    ].join('\n');
+    const parsed = parseHappyWanPrompt(prompt);
+    expect(parsed.refMappings.map((m) => m.code)).toEqual(['@Image1', '@Video1', '@Audio1']);
+    expect(parsed.refMappings[1].retain).toContain('Demo hand motion');
+    expect(parsed.refMappings[2].retain).toContain('Voice timbre');
   });
 });

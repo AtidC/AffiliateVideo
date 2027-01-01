@@ -13,6 +13,7 @@ import {
   parseVideoPromptPlan,
   emptyVideoPromptPlan,
   type VideoPromptPlan,
+  type VideoReferenceItem,
 } from './videoPromptPlan';
 
 interface PromptStudioState {
@@ -26,6 +27,10 @@ interface PromptStudioState {
   progressStep: number;
   referenceImages: string[];
   characterImageUrl: string | null;
+  voiceAudioUrl: string | null;
+  secondaryVoiceAudioUrl: string | null;
+  voiceMode: 'character' | 'offscreen';
+  videoReferences: VideoReferenceItem[];
   pendingProductTitle: string;
   durationSeconds: number;
   resolution: '480p' | '720p';
@@ -37,8 +42,15 @@ interface PromptStudioContextValue extends PromptStudioState {
     plan: VideoPromptPlan,
     referenceImages?: string[],
     characterImageUrl?: string | null,
+    voiceAudioUrl?: string | null,
+    voiceMode?: 'character' | 'offscreen',
+    secondaryVoiceAudioUrl?: string | null,
+    videoReferences?: VideoReferenceItem[],
   ) => void;
   setReferenceImages: (images: string[]) => void;
+  setVoiceAudioUrl: (url: string | null) => void;
+  setSecondaryVoiceAudioUrl: (url: string | null) => void;
+  setVideoReferences: (videos: VideoReferenceItem[]) => void;
   editPromptComponent: (key: string, value: string) => Promise<void>;
   undo: () => void;
   formattedCost: () => string;
@@ -47,6 +59,10 @@ interface PromptStudioContextValue extends PromptStudioState {
     referenceImages: string[],
     characterImageUrl?: string | null,
     productTitle?: string,
+    voiceAudioUrl?: string | null,
+    voiceMode?: 'character' | 'offscreen',
+    secondaryVoiceAudioUrl?: string | null,
+    videoReferences?: VideoReferenceItem[],
   ) => void;
   setProgressStep: (step: number) => void;
   completePromptGeneration: (plan: VideoPromptPlan) => void;
@@ -66,6 +82,7 @@ const defaultVersions: Record<string, number> = {
   audience: 1,
   character: 1,
   visual: 1,
+  voice_direction: 1,
   hook: 1,
   script: 1,
   audio: 1,
@@ -88,6 +105,10 @@ export function PromptStudioProvider({ children }: { children: ReactNode }) {
     progressStep: 0,
     referenceImages: [],
     characterImageUrl: null,
+    voiceAudioUrl: null,
+    secondaryVoiceAudioUrl: null,
+    voiceMode: 'character',
+    videoReferences: [],
     pendingProductTitle: '',
     durationSeconds: 15,
     resolution: '720p',
@@ -101,6 +122,10 @@ export function PromptStudioProvider({ children }: { children: ReactNode }) {
     plan: VideoPromptPlan,
     referenceImages: string[] = [],
     characterImageUrl?: string | null,
+    voiceAudioUrl?: string | null,
+    voiceMode?: 'character' | 'offscreen',
+    secondaryVoiceAudioUrl?: string | null,
+    videoReferences?: VideoReferenceItem[],
   ) => {
     setState((prev) => ({
       plan,
@@ -114,6 +139,18 @@ export function PromptStudioProvider({ children }: { children: ReactNode }) {
       referenceImages,
       characterImageUrl:
         characterImageUrl !== undefined ? characterImageUrl : prev.characterImageUrl,
+      voiceAudioUrl:
+        voiceAudioUrl !== undefined
+          ? voiceAudioUrl
+          : plan.voiceAudioUrl || prev.voiceAudioUrl,
+      secondaryVoiceAudioUrl:
+        secondaryVoiceAudioUrl !== undefined
+          ? secondaryVoiceAudioUrl
+          : plan.secondaryVoiceAudioUrl || prev.secondaryVoiceAudioUrl,
+      voiceMode:
+        voiceMode ?? (plan.voiceMode === 'offscreen' ? 'offscreen' : 'character'),
+      videoReferences:
+        videoReferences !== undefined ? videoReferences : plan.videoReferences,
       pendingProductTitle: plan.productTitle,
       durationSeconds:
         plan.targetDurationSeconds >= 2 && plan.targetDurationSeconds <= 45
@@ -127,10 +164,26 @@ export function PromptStudioProvider({ children }: { children: ReactNode }) {
     setState((prev) => ({ ...prev, referenceImages: images }));
   }, []);
 
+  const setVoiceAudioUrl = useCallback((url: string | null) => {
+    setState((prev) => ({ ...prev, voiceAudioUrl: url }));
+  }, []);
+
+  const setSecondaryVoiceAudioUrl = useCallback((url: string | null) => {
+    setState((prev) => ({ ...prev, secondaryVoiceAudioUrl: url }));
+  }, []);
+
+  const setVideoReferences = useCallback((videos: VideoReferenceItem[]) => {
+    setState((prev) => ({ ...prev, videoReferences: videos }));
+  }, []);
+
   const beginPromptGeneration = useCallback((
     referenceImages: string[],
     characterImageUrl?: string | null,
     productTitle?: string,
+    voiceAudioUrl?: string | null,
+    voiceMode?: 'character' | 'offscreen',
+    secondaryVoiceAudioUrl?: string | null,
+    videoReferences?: VideoReferenceItem[],
   ) => {
     setState((prev) => ({
       ...prev,
@@ -139,6 +192,10 @@ export function PromptStudioProvider({ children }: { children: ReactNode }) {
       progressStep: 0,
       referenceImages,
       characterImageUrl: characterImageUrl ?? null,
+      voiceAudioUrl: voiceAudioUrl ?? null,
+      secondaryVoiceAudioUrl: secondaryVoiceAudioUrl ?? null,
+      voiceMode: voiceMode ?? 'character',
+      videoReferences: videoReferences ?? [],
       pendingProductTitle: productTitle ?? '',
     }));
   }, []);
@@ -170,6 +227,15 @@ export function PromptStudioProvider({ children }: { children: ReactNode }) {
       progressStep: 3,
       referenceImages: prev.referenceImages,
       characterImageUrl: prev.characterImageUrl,
+      voiceAudioUrl: plan.voiceAudioUrl || prev.voiceAudioUrl,
+      secondaryVoiceAudioUrl:
+        plan.secondaryVoiceAudioUrl || prev.secondaryVoiceAudioUrl,
+      voiceMode:
+        plan.voiceMode === 'offscreen' || plan.voiceMode === 'character'
+          ? plan.voiceMode
+          : prev.voiceMode,
+      videoReferences:
+        plan.videoReferences.length > 0 ? plan.videoReferences : prev.videoReferences,
       pendingProductTitle: plan.productTitle,
       durationSeconds:
         plan.targetDurationSeconds >= 2 && plan.targetDurationSeconds <= 45
@@ -274,6 +340,7 @@ export function PromptStudioProvider({ children }: { children: ReactNode }) {
         audience: key === 'audience' ? value : plan.audience,
         character: key === 'character' ? value : plan.character,
         visualDirection: key === 'visual' ? value : plan.visualDirection,
+        voiceDirection: key === 'voice_direction' ? value : plan.voiceDirection,
         hook: key === 'hook' ? value : plan.hook,
         script: key === 'script' ? value : plan.script,
         audio: key === 'audio' ? value : plan.audio,
@@ -317,6 +384,9 @@ export function PromptStudioProvider({ children }: { children: ReactNode }) {
       canUndo: state.history.length > 0,
       loadPlan,
       setReferenceImages,
+      setVoiceAudioUrl,
+      setSecondaryVoiceAudioUrl,
+      setVideoReferences,
       editPromptComponent: editPromptComponentAction,
       undo,
       formattedCost: () => formatSatang(state.plan.estimatedCostSatang),
@@ -336,6 +406,9 @@ export function PromptStudioProvider({ children }: { children: ReactNode }) {
     state,
     loadPlan,
     setReferenceImages,
+    setVoiceAudioUrl,
+    setSecondaryVoiceAudioUrl,
+    setVideoReferences,
     editPromptComponentAction,
     undo,
     beginPromptGeneration,

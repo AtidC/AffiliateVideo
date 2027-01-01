@@ -41,10 +41,10 @@
    - ไม่ใช้ video preview ใน v1 (media ที่ดึงมาเป็น image เท่านั้น)
 2. **Creative Preview First (Structured Happy Wan Video Prompt Studio):** ห้ามสั่ง Video Generation โดยไม่ผ่านหน้า Creative Preview ซึ่งแสดง **Happy Wan Video Prompt** ในรูปแบบ **Structured View (โหมดอ่านง่าย)** เป็นค่าเริ่มต้น — Overview (รวมฉาก & ตัวละครภาษาคน), จับคู่ `@Image` กับรูปจริง, แยก Shot-by-Shot Timeline พร้อมไฮไลต์บทพูดภาษาไทย, **Prompt Preflight QA** (ตรวจโครงสร้าง + ฟิสิกส์/ความต่อเนื่อง) และแถบ **AI Refine** ที่แสดงทั้ง 2 โหมด โดย **ไม่แสดงการ์ดกฎเทคนิค (`Object & Physics Locks`, `Action–Speech Lock`) หรือ `Negative Prompt` ในโหมด Structured** (เป็นกฎระดับ App + LLM ที่ยังถูกเก็บและส่งเข้า Happy Wan ครบ 100% และเปิดดู/แก้ได้ใน 1-Click โหมด **Raw Prompt**) — ห้ามบังคับผู้ใช้ทั่วไปแก้กำแพงข้อความ monospace ดิบ ๆ โดยไร้โครงสร้าง
 3. **Single Explicit Confirmation CTA:** ปุ่มหลักบนหน้า Creative Preview ต้องเป็นปุ่มเดียวชื่อ **"ยืนยันและเริ่ม Generate"** (อนุมัติแผน + ยืนยันราคาในขั้นตอนเดียว ไม่มีหน้ายืนยันซ้ำซ้อน)
-4. **R2V Only — No T2V Fallback, No Image Generation in v1:**
+4. **R2V Only — No T2V Fallback; Narrow Storyboard Grid Image Generation Allowance:**
    - ต้องใช้ Reference-to-Video (Higgsfield `alibaba/happy-wan/reference-to-video`) ห้าม fallback ไป Text-to-Video
    - **Product Reference Image Quota:** บังคับเลือก **อย่างน้อย 1 รูป และสูงสุด 49 รูป** (`1–49` product images + กัน `1` ช่องไว้สำหรับ Character Sheet Reference Image = รวมสูงสุด `50` `image_urls` ตาม Happy Wan API spec)
-   - ห้ามเรียก Image Generation API ใด ๆ ใน v1
+   - อนุญาตให้เรียก Image Generation API **เฉพาะ** เพื่อสร้างภาพ **Storyboard Shot Grid** 1 รูป (multi-panel ตามจำนวน `shots[]` ของ `LLM_CREATIVE`, ผ่าน Higgsfield model ที่ config ได้ ค่าเริ่มต้น `meta/muse-image-2.0/edit`) สำหรับใช้เป็น `@Image1` keyframe reference ให้ Happy Wan R2V เท่านั้น — ห้ามสร้างภาพเพื่อแต่งสเปกหรือข้อเท็จจริงของสินค้าที่ไม่มีอยู่จริง
 5. **Component-Level Editing Isolation:** การแก้ไขส่วนใดส่วนหนึ่งหรือ Shot ใด Shot หนึ่งของ Happy Wan Prompt (หรือการสั่ง AI Refine) ต้องไม่เขียนทับส่วนอื่นที่ไม่เกี่ยวข้อง และต้องรักษา Revision/Version และ Undo history ไว้เสมอ
 6. **Backend Financial Authority & Integer Satang:**
    - เงินทั้งหมดเป็น THB เก็บแบบ **integer satang** เท่านั้น (฿100 = `10000`) ห้ามใช้ floating-point คำนวณเงินเด็ดขาด

@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { Icon } from '../../../shared/ui';
 import {
   MAX_PRODUCT_IMAGES,
+  MAX_REFERENCE_VIDEOS,
   canSelectMoreProductImages,
   hasDisallowedTitleChars,
   sanitizeShopeeTitle,
@@ -18,6 +19,9 @@ interface ShopeeSyncCardProps {
   selectedIndexes: Set<number>;
   onToggleImage: (index: number) => void;
   onOpenLightbox: (index: number) => void;
+  selectedVideoUrls: Set<string>;
+  onToggleVideo: (url: string) => void;
+  onOpenVideoPreview: (url: string) => void;
   onFilesSelected: (files: File[]) => void;
 }
 
@@ -30,6 +34,9 @@ export function ShopeeSyncCard({
   selectedIndexes,
   onToggleImage,
   onOpenLightbox,
+  selectedVideoUrls,
+  onToggleVideo,
+  onOpenVideoPreview,
   onFilesSelected,
 }: ShopeeSyncCardProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -93,6 +100,8 @@ export function ShopeeSyncCard({
 
   const selectedCount = selectedIndexes.size;
   const quotaFull = !canSelectMoreProductImages(selectedCount);
+  const shopeeVideos = product.videos ?? [];
+  const videoQuotaFull = selectedVideoUrls.size >= MAX_REFERENCE_VIDEOS;
 
   function handleFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -154,7 +163,11 @@ export function ShopeeSyncCard({
             aria-live="polite"
           >
             เลือกรูปสินค้าอ้างอิง (เลือกแล้ว {selectedCount} / {MAX_PRODUCT_IMAGES} รูป ·
-            บังคับอย่างน้อย 1 รูป)
+            บังคับอย่างน้อย 1 รูป
+            {shopeeVideos.length > 0
+              ? ` · วิดีโออ้างอิง ${selectedVideoUrls.size} / ${MAX_REFERENCE_VIDEOS} คลิป`
+              : ''}
+            )
           </div>
           <input
             ref={fileInputRef}
@@ -176,6 +189,49 @@ export function ShopeeSyncCard({
         </div>
 
         <div className="sync-grid">
+          {shopeeVideos.map((videoUrl, index) => {
+            const selected = selectedVideoUrls.has(videoUrl);
+            return (
+              <div
+                key={`video-${videoUrl}-${index}`}
+                className={`sync-tile${selected ? ' selected' : ''}`}
+              >
+                <button
+                  type="button"
+                  className="sync-tile__image"
+                  aria-label={`ดูวิดีโอสินค้า ${index + 1}`}
+                  onClick={() => onOpenVideoPreview(videoUrl)}
+                >
+                  <video
+                    src={videoUrl}
+                    muted
+                    playsInline
+                    preload="metadata"
+                  />
+                </button>
+                <span className="sync-tile__video-badge" aria-hidden="true">
+                  <Icon name="play" size={11} />
+                  <span>วิดีโอ</span>
+                </span>
+                <button
+                  type="button"
+                  className={`sync-tile__select${selected ? ' selected' : ''}`}
+                  aria-label={selected ? 'ยกเลิกเลือกวิดีโอนี้' : 'เลือกวิดีโอนี้เป็นวิดีโออ้างอิง'}
+                  disabled={!selected && videoQuotaFull}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleVideo(videoUrl);
+                  }}
+                >
+                  {selected ? (
+                    <Icon name="check" size={14} />
+                  ) : (
+                    <span aria-hidden="true">+</span>
+                  )}
+                </button>
+              </div>
+            );
+          })}
           {product.images.map((image, index) => {
             const selected = selectedIndexes.has(index);
             return (

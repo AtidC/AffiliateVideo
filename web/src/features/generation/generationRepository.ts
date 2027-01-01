@@ -8,6 +8,11 @@ export interface GenerationSceneView {
   errorMessage?: string;
 }
 
+export interface GenerationReferenceView {
+  type: string;
+  url: string;
+}
+
 export interface GenerationRunView {
   id: string;
   status: string;
@@ -15,6 +20,11 @@ export interface GenerationRunView {
   estimateSatang: number;
   actualSatang: number;
   createdAt?: string;
+  resolution?: string;
+  aspectRatio?: string;
+  durationSeconds?: number;
+  references: GenerationReferenceView[];
+  userNote: string;
   scenes: GenerationSceneView[];
 }
 
@@ -32,9 +42,25 @@ function sceneFromJson(json: Record<string, unknown>): GenerationSceneView {
 
 export function parseGenerationRun(json: Record<string, unknown>): GenerationRunView {
   const run = (json.run as Record<string, unknown> | undefined) ?? {};
+  const meta = (json.meta as Record<string, unknown> | undefined) ?? {};
   const scenes = ((json.scenes as unknown[] | undefined) ?? [])
     .filter((s): s is Record<string, unknown> => typeof s === 'object' && s !== null)
     .map(sceneFromJson);
+  const sceneDurationSum = scenes.reduce(
+    (sum, sc) => sum + (sc.durationSeconds ?? 0),
+    0,
+  );
+  const references = (Array.isArray(meta.references) ? meta.references : [])
+    .filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null)
+    .map((r) => ({
+      type: String(r.type ?? 'product_image'),
+      url: String(r.url ?? ''),
+    }))
+    .filter((r) => r.url.trim().length > 0);
+  const metaDuration =
+    typeof meta.durationSeconds === 'number' && meta.durationSeconds > 0
+      ? meta.durationSeconds
+      : undefined;
   return {
     id: String(run.id ?? ''),
     status: String(run.status ?? 'queued'),
@@ -43,6 +69,17 @@ export function parseGenerationRun(json: Record<string, unknown>): GenerationRun
     estimateSatang: Number(run.estimate ?? 0),
     actualSatang: Number(run.actual ?? 0),
     createdAt: typeof run.createdAt === 'string' ? run.createdAt : undefined,
+    resolution:
+      typeof meta.resolution === 'string' && meta.resolution.trim().length > 0
+        ? meta.resolution.trim()
+        : undefined,
+    aspectRatio:
+      typeof meta.aspectRatio === 'string' && meta.aspectRatio.trim().length > 0
+        ? meta.aspectRatio.trim()
+        : undefined,
+    durationSeconds: metaDuration ?? (sceneDurationSum > 0 ? sceneDurationSum : undefined),
+    references,
+    userNote: typeof meta.userNote === 'string' ? meta.userNote : '',
     scenes,
   };
 }
@@ -98,6 +135,18 @@ export async function listProjectRuns(
 export async function syncRun(runId: string): Promise<GenerationRunView> {
   return parseGenerationRun(
     await api.post<Record<string, unknown>>(`/v1/generation-runs/${runId}/sync`),
+  );
+}
+
+export async function updateRunNote(
+  runId: string,
+  userNote: string,
+): Promise<GenerationRunView> {
+  return parseGenerationRun(
+    await api.patch<Record<string, unknown>>(
+      `/v1/generation-runs/${encodeURIComponent(runId)}`,
+      { userNote },
+    ),
   );
 }
 

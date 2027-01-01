@@ -1,3 +1,9 @@
+import {
+  getFreshIdToken,
+  isFirebaseAuthEnabled,
+  signOutSession,
+} from '../auth/firebaseAuth';
+
 /// Base URL of the Go backend. Override with VITE_API_BASE_URL=...
 export const apiBaseUrl =
   import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080';
@@ -17,20 +23,34 @@ export class ApiException extends Error {
   }
 }
 
+async function buildHeaders(forceRefresh = false): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (isFirebaseAuthEnabled()) {
+    const token = await getFreshIdToken(forceRefresh);
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  } else {
+    headers['X-User-ID'] = demoUserId;
+  }
+  return headers;
+}
+
 async function request<T>(
   method: string,
   path: string,
   body?: unknown,
   signal?: AbortSignal,
+  isRetry = false,
 ): Promise<T> {
+  const headers = await buildHeaders(isRetry);
   let response: Response;
   try {
     response = await fetch(`${apiBaseUrl}${path}`, {
       method,
-      headers: {
-        'Content-Type': 'application/json',
-        'X-User-ID': demoUserId,
-      },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
     });
@@ -41,6 +61,16 @@ async function request<T>(
     throw new ApiException(
       'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาลองใหม่อีกครั้ง',
     );
+  }
+
+  if (response.status === 401 && isFirebaseAuthEnabled()) {
+    if (!isRetry) {
+      const refreshed = await getFreshIdToken(true);
+      if (refreshed) {
+        return request<T>(method, path, body, signal, true);
+      }
+    }
+    signOutSession();
   }
 
   let data: unknown = null;

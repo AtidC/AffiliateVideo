@@ -47,7 +47,7 @@ export function CostAndConfirmPanel({
     balance !== null &&
     !blockedByLint;
 
-  const returnTo = encodeURIComponent(location.pathname || '/projects');
+  const returnTo = encodeURIComponent(location.pathname || '/videos');
 
   return (
     <aside className="studio-cost" aria-label="ตั้งค่าและยืนยันการสร้างวิดีโอ">

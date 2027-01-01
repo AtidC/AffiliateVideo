@@ -12,7 +12,7 @@ var (
 )
 
 type ReferenceInput struct {
-	Type string `json:"type"` // product_image, character_image
+	Type string `json:"type"` // product_image, character_image, reference_video, voice_audio
 	URL  string `json:"url"`
 }
 

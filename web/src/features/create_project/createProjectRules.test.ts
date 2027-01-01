@@ -15,15 +15,15 @@ import {
 describe('product image quota', () => {
   it('exposes the documented limits', () => {
     expect(MIN_PRODUCT_IMAGES).toBe(1);
-    expect(MAX_PRODUCT_IMAGES).toBe(49);
+    expect(MAX_PRODUCT_IMAGES).toBe(10);
   });
 
   it('allows selecting below the quota and blocks at the quota', () => {
     expect(canSelectMoreProductImages(0)).toBe(true);
     expect(canSelectMoreProductImages(1)).toBe(true);
-    expect(canSelectMoreProductImages(48)).toBe(true);
-    expect(canSelectMoreProductImages(49)).toBe(false);
-    expect(canSelectMoreProductImages(50)).toBe(false);
+    expect(canSelectMoreProductImages(9)).toBe(true);
+    expect(canSelectMoreProductImages(10)).toBe(false);
+    expect(canSelectMoreProductImages(11)).toBe(false);
   });
 });
 
@@ -65,12 +65,12 @@ describe('validateProductInputSubmission', () => {
     expect(message).toContain('อย่างน้อย 1 รูป');
   });
 
-  it('rejects more than 49 selected images', () => {
+  it('rejects more than 10 selected images', () => {
     const message = validateProductInputSubmission({
       ...valid,
-      selectedImageCount: 50,
+      selectedImageCount: 11,
     });
-    expect(message).toContain('สูงสุด 49 รูป');
+    expect(message).toContain('สูงสุด 10 รูป');
   });
 
   it('rejects upload mode without a face image', () => {
@@ -110,6 +110,72 @@ describe('validateProductInputSubmission', () => {
         ...valid,
         characterMode: 'saved',
         hasCharacterImage: true,
+      }),
+    ).toBeNull();
+  });
+
+  it('accepts none (off-screen narrator) mode and enforces voice consent for new voice files', () => {
+    expect(
+      validateProductInputSubmission({
+        ...valid,
+        characterMode: 'none',
+        hasCharacterImage: false,
+      }),
+    ).toBeNull();
+    expect(
+      validateProductInputSubmission({
+        ...valid,
+        characterMode: 'none',
+        hasCharacterImage: false,
+        hasNewVoiceFile: true,
+        voiceConsent: false,
+      }),
+    ).toContain('ไฟล์เสียง');
+    expect(
+      validateProductInputSubmission({
+        ...valid,
+        characterMode: 'none',
+        hasCharacterImage: false,
+        hasNewVoiceFile: true,
+        voiceConsent: true,
+      }),
+    ).toBeNull();
+    // In upload mode, faceConsent covers both face and voice.
+    expect(
+      validateProductInputSubmission({
+        ...valid,
+        characterMode: 'upload',
+        faceConsent: true,
+        hasCharacterImage: true,
+        hasNewVoiceFile: true,
+        voiceConsent: false,
+      }),
+    ).toBeNull();
+  });
+
+  it('validates videoReferences timeline range and required note for purpose=other', () => {
+    expect(
+      validateProductInputSubmission({
+        ...valid,
+        videoReferences: [{ startSec: 10, endSec: 5, purpose: 'demo_action' }],
+      }),
+    ).toContain('@Video1');
+    expect(
+      validateProductInputSubmission({
+        ...valid,
+        videoReferences: [{ startSec: 0, endSec: 50, purpose: 'demo_action' }],
+      }),
+    ).toContain('45 วินาที');
+    expect(
+      validateProductInputSubmission({
+        ...valid,
+        videoReferences: [{ startSec: 5, endSec: 10, purpose: 'other', note: '   ' }],
+      }),
+    ).toContain('รายละเอียด');
+    expect(
+      validateProductInputSubmission({
+        ...valid,
+        videoReferences: [{ startSec: 5, endSec: 10, purpose: 'demo_action', note: 'pouring fries' }],
       }),
     ).toBeNull();
   });

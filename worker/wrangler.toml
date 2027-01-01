@@ -16,19 +16,44 @@ database_id = "2b62b3a9-1a12-455a-be54-1bc37f427e2d"
 #   npx wrangler secret put LLM_API_KEY
 #   npx wrangler secret put HF_API_KEY_ID
 #   npx wrangler secret put HF_API_KEY_SECRET
+#   npx wrangler secret put OMISE_SECRET_KEY
+#   npx wrangler secret put OMISE_WEBHOOK_SECRET
+# Optional Firebase Auth project ID (plain var is fine, not a secret):
+#   FIREBASE_PROJECT_ID = "your-firebase-project-id"
 # Optional LLM tuning vars (plain vars are fine, they are not secrets):
 #   LLM_BASE_URL, LLM_MODEL, LLM_JSON_MODE, LLM_REASONING_EFFORT,
 #   LLM_MAX_COMPLETION_TOKENS, LLM_FREQUENCY_PENALTY, LLM_PRESENCE_PENALTY,
 #   LLM_TEMPERATURE, LLM_STREAM, LLM_MAX_THINKING_TOKENS,
 #   LLM_TIMEOUT_SECONDS, LLM_IDLE_TIMEOUT_SECONDS
 LLM_MODEL = "deepseek-ai/deepseek-v4.1-flash-1214"
+# Optional 2-stage model overrides (empty = fall back to LLM_MODEL):
+#   LLM_CREATIVE_MODEL = "deepseek-ai/deepseek-v4.1-flash-1214"
+#   LLM_COMPILER_MODEL = "deepseek-ai/deepseek-v4.1-flash-1214"
+LLM_CREATIVE_TEMPERATURE = "0.8"
+LLM_COMPILER_TEMPERATURE = "0.35"
 LLM_BASE_URL = "https://api-cdn.deploy.com/api/v1"
 LLM_REASONING_EFFORT = "low"
-LLM_MAX_COMPLETION_TOKENS = "4000"
-LLM_MAX_THINKING_TOKENS = "2048"
+LLM_CREATIVE_REASONING_EFFORT = "none"
+LLM_MAX_COMPLETION_TOKENS = "8000"
+LLM_MAX_THINKING_TOKENS = "1024"
 LLM_FREQUENCY_PENALTY = "0.05"
 LLM_PRESENCE_PENALTY = "0.05"
-LLM_TEMPERATURE = "0.6"
+LLM_TEMPERATURE = "0.75"
 LLM_STREAM = "true"
 LLM_TIMEOUT_SECONDS = "180"
 LLM_IDLE_TIMEOUT_SECONDS = "45"
+# Stage 1 OpenRouter creative routing. The Go backend refuses to send the
+# Deploy.com LLM_API_KEY to openrouter.ai — set the secret below BEFORE the
+# creative tier is expected to work, otherwise it falls back to the base LLM:
+#   npx wrangler secret put OPENROUTER_API_KEY
+LLM_CREATIVE_BASE_URL = "https://openrouter.ai/api/v1"
+LLM_CREATIVE_MODEL = "google/gemini-2.5-flash"
+LLM_SOCIAL_MODEL = "google/gemini-2.5-flash"
+LLM_STORY_MODEL = "anthropic/claude-sonnet-4"
+LLM_CREATIVE_REASONING_EFFORT = "low"
+LLM_STORY_REASONING_EFFORT = "low"
+LLM_CREATIVE_TEMPERATURE = "0.85"
+LLM_SOCIAL_TEMPERATURE = "0.85"
+LLM_STORY_TEMPERATURE = "0.9"
+HF_IMAGE_MODEL = "meta/muse-image-2.0/edit"
+HF_IMAGE_RESOLUTION = "1k"

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://affiliatevideo.local/contracts/creative-plan.schema.json",
   "title": "CreativePlan",
-  "description": "Versioned creative plan produced by CreativeLLM and shown in Creative Preview. v1 is an idea/plan only: no generated images. schemaVersion 2.0 is the HappyWan-native slim shape: the LLM outputs overview/referenceMappings/objectInventory/shots and the Go backend deterministically assembles videoPrompt (see contracts/provider/happywan-prompt-guide.md). Legacy v1.4 fields (audience, hook, script, cta, rationale, scenes) remain optional so old plans stored in D1 still validate and render.",
+  "description": "Versioned creative plan produced by CreativeLLM and shown in Creative Preview. v1 is an idea/plan only: no generated images. schemaVersion 2.0 is the HappyWan-native slim shape: Stage 1 LLM_CREATIVE returns the lean subset (schemaVersion, overview, visualDirection, voiceDirection, characters, shots) and the Go backend performs deterministic backfill for character, referenceMappings, and videoPrompt before validation and D1 persistence (see contracts/provider/happywan-prompt-guide.md); Stage 2 LLM_COMPILER synthesizes the full English technical fields (character, referenceMappings, objectInventory, performanceDirection, soundPolicy, cameraGrammar, ending). v2.5 adopts chronological 2-type screenplay beats (shots[].beats[] with direction + line) as the canonical shot model; legacy flat action/camera/dialogue/audio fields, legacy beat types (action/sfx), and legacy v1.4 fields (audience, hook, script, cta, rationale, scenes) remain optional so old plans stored in D1 still validate and render.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -68,12 +68,32 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["index", "startSec", "endSec", "action", "camera"],
+        "required": ["index", "startSec", "endSec"],
+        "anyOf": [
+          { "required": ["beats"] },
+          { "required": ["action", "camera"] }
+        ],
         "properties": {
           "index": { "type": "integer", "minimum": 1 },
           "startSec": { "type": "number", "minimum": 0 },
           "endSec": { "type": "number", "exclusiveMinimum": 0 },
           "tag": { "type": "string" },
+          "beats": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "text"],
+              "properties": {
+                "type": { "enum": ["direction", "line", "action", "sfx"] },
+                "speaker": { "type": "string" },
+                "delivery": { "type": "string" },
+                "mode": { "enum": ["synced", "offscreen", "vo", "inner_monologue"] },
+                "text": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
           "action": { "type": "string", "minLength": 1 },
           "camera": { "type": "string", "minLength": 1 },
           "dialogue": { "type": "string" },

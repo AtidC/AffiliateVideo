@@ -15,6 +15,8 @@ function run(overrides: Partial<GenerationRunView> = {}): GenerationRunView {
     status: 'processing',
     estimateSatang: 11000,
     actualSatang: 10400,
+    references: [],
+    userNote: '',
     scenes: [],
     ...overrides,
   };

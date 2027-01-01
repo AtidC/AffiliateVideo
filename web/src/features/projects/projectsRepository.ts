@@ -15,6 +15,7 @@ export interface ProjectSummary {
   updatedAt: string;
   referenceImages?: string[];
   characterId?: string;
+  voiceAudioUrl?: string;
   latestPlanRevision?: number;
   latestRunId?: string;
 }
@@ -27,6 +28,7 @@ export interface CreateProjectInput {
   brief?: string;
   format?: string;
   characterId?: string;
+  voiceAudioUrl?: string;
 }
 
 export async function createProject(input: CreateProjectInput): Promise<ProjectSummary> {
@@ -38,6 +40,7 @@ export async function createProject(input: CreateProjectInput): Promise<ProjectS
     brief: input.brief,
     format: input.format,
     characterId: input.characterId,
+    ...(input.voiceAudioUrl ? { voiceAudioUrl: input.voiceAudioUrl } : {}),
   });
 }
 
@@ -63,11 +66,16 @@ export async function getProject(id: string, signal?: AbortSignal): Promise<Proj
   return api.get<ProjectSummary>(`/v1/projects/${encodeURIComponent(id)}`, signal);
 }
 
+export async function updateProject(
+  id: string,
+  patch: { referenceImages?: string[]; voiceAudioUrl?: string },
+): Promise<ProjectSummary> {
+  return api.patch<ProjectSummary>(`/v1/projects/${encodeURIComponent(id)}`, patch);
+}
+
 export async function updateProjectReferences(
   id: string,
   referenceImages: string[],
 ): Promise<ProjectSummary> {
-  return api.patch<ProjectSummary>(`/v1/projects/${encodeURIComponent(id)}`, {
-    referenceImages,
-  });
+  return updateProject(id, { referenceImages });
 }

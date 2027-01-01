@@ -198,7 +198,28 @@ func TestHiggsfieldReferenceQuota(t *testing.T) {
 		{name: "zero product images rejected", refs: nil, wantErr: true},
 		{name: "one product image allowed", refs: productRefs(1), wantErr: false},
 		{name: "fifty product images rejected", refs: productRefs(50), wantErr: true},
-		{name: "two character images rejected", refs: append(productRefs(1), ReferenceInput{Type: "character_image", URL: "https://img.example.com/c1.jpg"}, ReferenceInput{Type: "character_image", URL: "https://img.example.com/c2.jpg"}), wantErr: true},
+		{name: "six character images rejected", refs: append(
+			productRefs(1),
+			ReferenceInput{Type: "character_image", URL: "https://img.example.com/c1.jpg"},
+			ReferenceInput{Type: "character_image", URL: "https://img.example.com/c2.jpg"},
+			ReferenceInput{Type: "character_image", URL: "https://img.example.com/c3.jpg"},
+			ReferenceInput{Type: "character_image", URL: "https://img.example.com/c4.jpg"},
+			ReferenceInput{Type: "character_image", URL: "https://img.example.com/c5.jpg"},
+			ReferenceInput{Type: "character_image", URL: "https://img.example.com/c6.jpg"},
+		), wantErr: true},
+		{name: "forty five product plus five characters allowed", refs: append(
+			productRefs(45),
+			ReferenceInput{Type: "character_image", URL: "https://img.example.com/c1.jpg"},
+			ReferenceInput{Type: "character_image", URL: "https://img.example.com/c2.jpg"},
+			ReferenceInput{Type: "character_image", URL: "https://img.example.com/c3.jpg"},
+			ReferenceInput{Type: "character_image", URL: "https://img.example.com/c4.jpg"},
+			ReferenceInput{Type: "character_image", URL: "https://img.example.com/c5.jpg"},
+		), wantErr: false},
+		{name: "forty nine product plus two characters rejected", refs: append(
+			productRefs(49),
+			ReferenceInput{Type: "character_image", URL: "https://img.example.com/c1.jpg"},
+			ReferenceInput{Type: "character_image", URL: "https://img.example.com/c2.jpg"},
+		), wantErr: true},
 		{name: "forty nine product plus one character allowed", refs: append(productRefs(49), ReferenceInput{Type: "character_image", URL: "https://img.example.com/c.jpg"}), wantErr: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -229,5 +250,131 @@ func TestHiggsfieldReferenceQuota(t *testing.T) {
 				t.Fatal("expected network call")
 			}
 		})
+	}
+}
+
+func TestHiggsfieldSubmitMapsVoiceAudioToAudioURLs(t *testing.T) {
+	var rawBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&rawBody)
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "queued", "request_id": "req-aud"})
+	}))
+	defer srv.Close()
+
+	g := NewHiggsfieldGenerator("id", "secret")
+	g.BaseURL = srv.URL
+
+	// Without voice_audio, audio_urls must be omitted.
+	_, err := g.Submit(context.Background(), SceneRequest{
+		Prompt: "p", DurationSeconds: 5, Resolution: "720p", GenerateAudio: true,
+		References: []ReferenceInput{{Type: "product_image", URL: "https://img.example.com/p.jpg"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := rawBody["audio_urls"]; exists {
+		t.Fatalf("expected audio_urls to be omitted when no voice_audio given, got %v", rawBody["audio_urls"])
+	}
+
+	// With voice_audio, audio_urls must carry the URL.
+	rawBody = nil
+	_, err = g.Submit(context.Background(), SceneRequest{
+		Prompt: "p", DurationSeconds: 5, Resolution: "720p", GenerateAudio: true,
+		References: []ReferenceInput{
+			{Type: "product_image", URL: "https://img.example.com/p.jpg"},
+			{Type: "voice_audio", URL: "https://cdn.example.com/voice.wav"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	audioURLs, ok := rawBody["audio_urls"].([]any)
+	if !ok || len(audioURLs) != 1 || audioURLs[0] != "https://cdn.example.com/voice.wav" {
+		t.Fatalf("audio_urls = %v, want [https://cdn.example.com/voice.wav]", rawBody["audio_urls"])
+	}
+
+	// More than 10 audio URLs must be rejected before network call.
+	refs := []ReferenceInput{{Type: "product_image", URL: "https://img.example.com/p.jpg"}}
+	for i := 0; i < 11; i++ {
+		refs = append(refs, ReferenceInput{Type: "voice_audio", URL: fmt.Sprintf("https://cdn.example.com/v%d.wav", i)})
+	}
+	if _, err := g.Submit(context.Background(), SceneRequest{
+		Prompt: "p", DurationSeconds: 5, Resolution: "720p", References: refs,
+	}); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("err = %v, want ErrUnsupported for >10 audio refs", err)
+	}
+
+	// bgm_audio and audio_reference map cleanly into audio_urls in exact order.
+	rawBody = nil
+	_, err = g.Submit(context.Background(), SceneRequest{
+		Prompt: "p", DurationSeconds: 5, Resolution: "720p", GenerateAudio: true,
+		References: []ReferenceInput{
+			{Type: "product_image", URL: "https://img.example.com/p.jpg"},
+			{Type: "voice_audio", URL: "https://cdn.example.com/cast.wav"},
+			{Type: "audio_reference", URL: "https://cdn.example.com/narr.wav"},
+			{Type: "bgm_audio", URL: "https://cdn.example.com/bgm.wav"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	audioURLs, ok = rawBody["audio_urls"].([]any)
+	if !ok || len(audioURLs) != 3 ||
+		audioURLs[0] != "https://cdn.example.com/cast.wav" ||
+		audioURLs[1] != "https://cdn.example.com/narr.wav" ||
+		audioURLs[2] != "https://cdn.example.com/bgm.wav" {
+		t.Fatalf("audio_urls = %v, want [cast, narr, bgm]", rawBody["audio_urls"])
+	}
+}
+
+func TestHiggsfieldSubmitMapsReferenceVideoToVideoURLs(t *testing.T) {
+	var rawBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&rawBody)
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "queued", "request_id": "req-vid"})
+	}))
+	defer srv.Close()
+
+	g := NewHiggsfieldGenerator("id", "secret")
+	g.BaseURL = srv.URL
+
+	// Without reference_video, video_urls must be omitted.
+	_, err := g.Submit(context.Background(), SceneRequest{
+		Prompt: "p", DurationSeconds: 5, Resolution: "720p", GenerateAudio: true,
+		References: []ReferenceInput{{Type: "product_image", URL: "https://img.example.com/p.jpg"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := rawBody["video_urls"]; exists {
+		t.Fatalf("expected video_urls to be omitted when no reference_video given, got %v", rawBody["video_urls"])
+	}
+
+	// With reference_video, video_urls must carry the URL.
+	rawBody = nil
+	_, err = g.Submit(context.Background(), SceneRequest{
+		Prompt: "p", DurationSeconds: 5, Resolution: "720p", GenerateAudio: true,
+		References: []ReferenceInput{
+			{Type: "product_image", URL: "https://img.example.com/p.jpg"},
+			{Type: "reference_video", URL: "https://cdn.example.com/ref.mp4"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	videoURLs, ok := rawBody["video_urls"].([]any)
+	if !ok || len(videoURLs) != 1 || videoURLs[0] != "https://cdn.example.com/ref.mp4" {
+		t.Fatalf("video_urls = %v, want [https://cdn.example.com/ref.mp4]", rawBody["video_urls"])
+	}
+
+	// More than 10 video URLs must be rejected before network call.
+	refs := []ReferenceInput{{Type: "product_image", URL: "https://img.example.com/p.jpg"}}
+	for i := 0; i < 11; i++ {
+		refs = append(refs, ReferenceInput{Type: "reference_video", URL: fmt.Sprintf("https://cdn.example.com/v%d.mp4", i)})
+	}
+	if _, err := g.Submit(context.Background(), SceneRequest{
+		Prompt: "p", DurationSeconds: 5, Resolution: "720p", References: refs,
+	}); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("err = %v, want ErrUnsupported for >10 video refs", err)
 	}
 }

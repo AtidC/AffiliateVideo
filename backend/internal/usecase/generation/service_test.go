@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/AtidC/AffiliateVideo/backend/internal/adapter/video"
 	"github.com/AtidC/AffiliateVideo/backend/internal/domain"
@@ -348,9 +349,60 @@ func TestConfirmReferenceQuota(t *testing.T) {
 	}{
 		{name: "zero product images rejected", refs: []video.ReferenceInput{}, wantErr: true},
 		{name: "one product image allowed", refs: testRefs(), wantErr: false},
-		{name: "fifty product images rejected", refs: productRefs(50), wantErr: true},
-		{name: "two character images rejected", refs: append(testRefs(), video.ReferenceInput{Type: "character_image", URL: "https://img.example.com/c1.jpg"}, video.ReferenceInput{Type: "character_image", URL: "https://img.example.com/c2.jpg"}), wantErr: true},
-		{name: "forty nine product plus one character allowed", refs: append(productRefs(49), video.ReferenceInput{Type: "character_image", URL: "https://img.example.com/c.jpg"}), wantErr: false},
+		{name: "eleven product images rejected", refs: productRefs(11), wantErr: true},
+		{name: "six character images rejected", refs: append(
+			testRefs(),
+			video.ReferenceInput{Type: "character_image", URL: "https://img.example.com/c1.jpg"},
+			video.ReferenceInput{Type: "character_image", URL: "https://img.example.com/c2.jpg"},
+			video.ReferenceInput{Type: "character_image", URL: "https://img.example.com/c3.jpg"},
+			video.ReferenceInput{Type: "character_image", URL: "https://img.example.com/c4.jpg"},
+			video.ReferenceInput{Type: "character_image", URL: "https://img.example.com/c5.jpg"},
+			video.ReferenceInput{Type: "character_image", URL: "https://img.example.com/c6.jpg"},
+		), wantErr: true},
+		{name: "ten product plus five characters allowed", refs: append(
+			productRefs(10),
+			video.ReferenceInput{Type: "character_image", URL: "https://img.example.com/c1.jpg"},
+			video.ReferenceInput{Type: "character_image", URL: "https://img.example.com/c2.jpg"},
+			video.ReferenceInput{Type: "character_image", URL: "https://img.example.com/c3.jpg"},
+			video.ReferenceInput{Type: "character_image", URL: "https://img.example.com/c4.jpg"},
+			video.ReferenceInput{Type: "character_image", URL: "https://img.example.com/c5.jpg"},
+		), wantErr: false},
+		{name: "seven voice audios plus bgm allowed", refs: append(
+			testRefs(),
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v1.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v2.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v3.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v4.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v5.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v6.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v7.wav"},
+			video.ReferenceInput{Type: "bgm_audio", URL: "https://cdn.example.com/bgm.wav"},
+		), wantErr: false},
+		{name: "eight voice audios rejected", refs: append(
+			testRefs(),
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v1.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v2.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v3.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v4.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v5.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v6.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v7.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v8.wav"},
+		), wantErr: true},
+		{name: "eleven total audios rejected", refs: append(
+			testRefs(),
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v1.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v2.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v3.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v4.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v5.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v6.wav"},
+			video.ReferenceInput{Type: "voice_audio", URL: "https://cdn.example.com/v7.wav"},
+			video.ReferenceInput{Type: "audio_reference", URL: "https://cdn.example.com/a1.wav"},
+			video.ReferenceInput{Type: "audio_reference", URL: "https://cdn.example.com/a2.wav"},
+			video.ReferenceInput{Type: "audio_reference", URL: "https://cdn.example.com/a3.wav"},
+			video.ReferenceInput{Type: "audio_reference", URL: "https://cdn.example.com/a4.wav"},
+		), wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ledger := fundedLedger(t)
@@ -596,5 +648,141 @@ func TestPollSkipsRedundantStoreUpdatesWhenUnchanged(t *testing.T) {
 	w := mustWallet(t, ledger, "u1")
 	if w.Reserved != 0 || w.Available != 50000-polled.Actual {
 		t.Fatalf("wallet after completion = %+v, actual=%d", w, polled.Actual)
+	}
+}
+
+func TestPollThrottleSkipsProviderWithinWindow(t *testing.T) {
+	store := NewMemoryStore()
+	ledger := fundedLedger(t)
+	now := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	pollCalls := 0
+	gen := &scriptedGenerator{
+		submitFn: func(req video.SceneRequest) (*video.Job, error) {
+			return &video.Job{ProviderJobID: "job-throttle", Status: "processing"}, nil
+		},
+		pollFn: func(id string) (*video.Job, error) {
+			pollCalls++
+			return &video.Job{ProviderJobID: id, Status: "processing"}, nil
+		},
+	}
+	svc := NewServiceWithStore(ledger, gen, testPricing(), store)
+	svc.now = func() time.Time { return now }
+	svc.SetPollThrottle(5 * time.Second)
+
+	run, err := svc.ConfirmAndGenerate(context.Background(), ConfirmRequest{
+		ProjectID:      "p-throttle",
+		OwnerID:        "u1",
+		Scenes:         []ScenePlan{{SceneID: "scene-01", DurationSeconds: 10, R2VPrompt: "p"}},
+		References:     testRefs(),
+		IdempotencyKey: "throttle-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Poll(context.Background(), run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if pollCalls != 1 {
+		t.Fatalf("first poll calls = %d, want 1", pollCalls)
+	}
+	// Within 5s window: provider must NOT be called again.
+	now = now.Add(3 * time.Second)
+	if _, err := svc.Poll(context.Background(), run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if pollCalls != 1 {
+		t.Fatalf("throttled poll calls = %d, want 1", pollCalls)
+	}
+	// Past 5s window: provider IS called.
+	now = now.Add(3 * time.Second)
+	if _, err := svc.Poll(context.Background(), run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if pollCalls != 2 {
+		t.Fatalf("post-window poll calls = %d, want 2", pollCalls)
+	}
+}
+
+func TestTerminalRunsEvictedAfterTTLAndRehydratedFromStore(t *testing.T) {
+	store := NewMemoryStore()
+	ledger := fundedLedger(t)
+	now := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	gen := &scriptedGenerator{
+		submitFn: func(req video.SceneRequest) (*video.Job, error) {
+			return &video.Job{ProviderJobID: "job-done", Status: "succeeded", OutputURL: "https://cdn/done.mp4"}, nil
+		},
+	}
+	svc := NewServiceWithStore(ledger, gen, testPricing(), store)
+	svc.now = func() time.Time { return now }
+	svc.SetTerminalCacheTTL(15 * time.Minute)
+
+	run, err := svc.ConfirmAndGenerate(context.Background(), ConfirmRequest{
+		ProjectID:      "p-evict",
+		OwnerID:        "u1",
+		Scenes:         []ScenePlan{{SceneID: "scene-01", DurationSeconds: 10, R2VPrompt: "p"}},
+		References:     testRefs(),
+		IdempotencyKey: "evict-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Status != domain.RunSucceeded {
+		t.Fatalf("status = %s, want succeeded", run.Status)
+	}
+	// Advance past TTL and trigger eviction via loadState.
+	now = now.Add(20 * time.Minute)
+	svc.mu.Lock()
+	svc.evictExpiredTerminalLocked(now)
+	_, stillCached := svc.runs[run.ID]
+	_, keyStillCached := svc.byKey["evict-1"]
+	svc.mu.Unlock()
+	if stillCached || keyStillCached {
+		t.Fatalf("expected terminal run to be evicted from RAM (stillCached=%v, keyStillCached=%v)", stillCached, keyStillCached)
+	}
+
+	// Reading the run must seamlessly rehydrate from the durable store.
+	rehydrated, err := svc.Run(run.ID)
+	if err != nil {
+		t.Fatalf("rehydrate failed: %v", err)
+	}
+	if rehydrated.ID != run.ID || rehydrated.Status != domain.RunSucceeded {
+		t.Fatalf("rehydrated = %+v", rehydrated)
+	}
+}
+
+func TestUpdateNoteOwnershipAndPersistence(t *testing.T) {
+	store := NewMemoryStore()
+	ledger := fundedLedger(t)
+	gen := &scriptedGenerator{
+		submitFn: func(req video.SceneRequest) (*video.Job, error) {
+			return &video.Job{ProviderJobID: "job-note", Status: "succeeded", OutputURL: "https://cdn/note.mp4"}, nil
+		},
+	}
+	svc := NewServiceWithStore(ledger, gen, testPricing(), store)
+	run, err := svc.ConfirmAndGenerate(context.Background(), ConfirmRequest{
+		ProjectID:      "p-note",
+		OwnerID:        "u1",
+		Scenes:         []ScenePlan{{SceneID: "scene-01", DurationSeconds: 10, R2VPrompt: "p"}},
+		References:     testRefs(),
+		Resolution:     "720p",
+		AspectRatio:    "9:16",
+		IdempotencyKey: "note-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpdateNote(context.Background(), run.ID, "u2", "hack"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for wrong owner, got %v", err)
+	}
+	updated, err := svc.UpdateNote(context.Background(), run.ID, "u1", "  มือเพี้ยนช่วงวินาทีที่ 5  ")
+	if err != nil {
+		t.Fatalf("UpdateNote failed: %v", err)
+	}
+	if updated.Request.UserNote != "มือเพี้ยนช่วงวินาทีที่ 5" {
+		t.Fatalf("note = %q", updated.Request.UserNote)
+	}
+	stored, err := store.Get(run.ID)
+	if err != nil || stored.Request.UserNote != "มือเพี้ยนช่วงวินาทีที่ 5" {
+		t.Fatalf("stored note = %q, err=%v", stored.Request.UserNote, err)
 	}
 }

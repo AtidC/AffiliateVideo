@@ -158,9 +158,16 @@
 3. **Structured View (Default — `โหมดอ่านง่าย`, คลีน 3 ส่วนหลัก):**
    - **Overview, Scene & Subject Card:** สรุปเนื้อเรื่อง โทนคลิป ฉากและตัวละครในภาษาคนอ่านง่าย
    - **Visual Reference Mapping Strip (พร้อม Image Readiness & Missing Angles):** แสดง `@Image1`, `@Image2`, ... คู่กับ **Thumbnail รูปจริง** พร้อมแท็ก `Retain` / `Ignore`, ป้ายสถานะ **`🟢 คลีน`** / **`🟡 มีป้ายบัง`**, แถบแนะนำมุมสินค้าที่ขาด (`+ เพิ่มรูปมุมนี้`), และ 3 ทางเลือกฟรีสำหรับรูป 🟡 (Soft Gate): **`ครอปตัดป้ายออก (ฟรี)`**, **`เปลี่ยน/อัปโหลดรูปใหม่ (ฟรี)`**, หรือ **`ใช้รูปนี้ต่อ (ให้ AI ละเว้นข้อความ/พื้นหลัง)`**
-   - **Shot-by-Shot Timeline Cards:** แยกแต่ละช็อตตามช่วงเวลา (`Shot 1 · 0.0–4.5s · Hook`):
-     - กล่อง **บทพูดภาษาไทย (Dialogue)** ไฮไลต์พื้นหลังอ่อนเด่นชัด กด **"แก้ไขช็อตนี้"** เพื่อปรับบทพูด, การกระทำ, มุมกล้อง หรือเสียงได้ตรงจุด (sync กลับไป Raw Prompt ทันทีโดยไม่ทับช็อตอื่น)
-     - แถว **Visual Action / Camera / Audio** จัดวางเป็นระเบียบด้วยไอคอนกำกับ
+   - **Shot-by-Shot Timeline Cards (Simplified Chronological Event List — `direction` + `line`):** แยกแต่ละ `shot` ตามช่วงเวลา (`Shot 1 · 0.0–5.0s`) โดยแสดง `beats[]` เป็น **list เหตุการณ์เรียงบนลงล่าง 1 บรรทัดต่อ 1 จังหวะ** พร้อมจุด timeline เล็ก ๆ ด้านซ้าย (ไม่แยกกล่อง `action` / `camera` / `dialogue` / `audio` และไม่ใส่ `bubble` เทอะทะหรือ emoji/label เทคนิค):
+     - **Thumbnail header:** แสดงเฉพาะช่วงเวลา (`0.0–5.0s`) ไม่แสดง `camera pill` ทับรูป (มุมกล้องเริ่มต้นให้อยู่ใน `beats[0]`)
+     - **`direction` beat:** ภาษาคนอ่านง่ายเรียงทีละเหตุการณ์ (ถ้ามี `\n` จะแยกเป็นคนละบรรทัดให้อัตโนมัติ), แสดง `@ImageN` เป็น `chip` เล็ก ๆ; ใน Stage 1 ภาษาไทยเขียน SFX แบบธรรมชาติ **ไม่มีปีกกา `{ }`** (เช่น `เสียงผ้าเสียดสีเบา ๆ ตอนชายกระโปรงขยับ` แสดงจุดสีฟ้าให้โดยอัตโนมัติ และถ้าเป็น `{SFX}` จาก plan เก่าจะซ่อน `{}` บน UI ให้) โดย Stage 2 English compiler จะใส่ `{...}` ครอบให้อัตโนมัติตอน compile ส่ง HappyWan
+     - **`line` beat:** แสดงเป็นประโยคภาษาไทยธรรมชาติใน flow เดียวกัน:
+       - `synced`: `<Speaker> พูดด้วยน้ำเสียง <delivery> "<text>"`
+       - `offscreen`: `<Speaker> (พูดนอกเฟรม) น้ำเสียง <delivery> "<text>"`
+       - `vo`: `<Speaker> (เสียงบรรยายคลอภาพ) น้ำเสียง <delivery> "<text>"`
+       - `inner_monologue`: `<Speaker> (คิดในใจ) น้ำเสียง <delivery> "<text>"`
+     - **Silent shot (0 `line` beats):** แสดงบรรทัดรอง `ไม่มีเสียงพูด · เน้นภาพและเสียงประกอบ`
+     - **Shot Edit Sheet (`แก้ Shot N`):** ใช้ inline chronological timeline-row editor หน้าตาเดียวกับ `Shot` card (ไม่มีกล่อง `card` ซ้อนหรือ header `#1 เหตุการณ์`) แต่ละบรรทัดเป็น auto-grow input 1 บรรทัดคู่กับจุดสี + เส้น timeline และปุ่ม `↑` / `↓` / `×` ขนาดเล็กด้านขวา; `line` beat แสดง `speaker` / `mode` / `delivery` เป็นแถบ pill กะทัดรัดเหนือช่องคำพูดที่มีเครื่องหมายคำพูดกรอบให้; ปุ่ม `+ เหตุการณ์` / `+ บทพูด` (ซ่อนเมื่อ `noSpeech`) อยู่ใต้ timeline และตรึงปุ่ม `บันทึกช็อต` ไว้ท้าย sheet ตลอดเวลา
    - **ไม่แสดง** การ์ด `กฎเทคนิคและ Physics Guardrails` และ `Negative Prompt` ในโหมด Structured — ทั้งคู่เป็นกฎระดับ App + LLM ที่ยังคงถูกสร้างและส่งเข้า Happy Wan ครบ 100% อยู่เบื้องหลัง (ดู/แก้ได้ในโหมด `Raw Prompt`)
 4. **Raw Prompt View (`โหมดข้อความเต็ม`):**
    - Monospace Editor แสดง Prompt ฉบับเต็ม (รวม `OVERALL SETUP`, `OBJECT & PHYSICS LOCKS`, `ACTION-SPEECH LOCK`, `SHOTS`, และ `NEGATIVE PROMPT`) ที่ **sync สองทางกับ Structured View** พร้อมปุ่มลัดกระโดดไปยังหัวข้อ (`Overview`, `@Images`, `Shots`, `Negative`) และตัวนับตัวอักษรเทียบขีดจำกัด `25,000`

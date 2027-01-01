@@ -5,12 +5,17 @@ import { EmptyState } from '../../shared/ui';
 import { ErrorState } from '../../shared/ui';
 import { Icon } from '../../shared/ui';
 import { LoadingState } from '../../shared/ui';
-import { uploadImageViaPresignedUrl } from '../create_project/uploadApi';
+import { prepareVoiceAudioWav } from '../../core/audio/wavEncoder';
+import {
+  uploadAudioViaPresignedUrl,
+  uploadImageViaPresignedUrl,
+} from '../create_project/uploadApi';
 import {
   createCharacter,
   deleteCharacter,
   listCharacters,
   renameCharacter,
+  updateCharacter,
   type CharacterAssetView,
 } from './charactersRepository';
 import {
@@ -22,7 +27,10 @@ export function CharacterLibraryScreen() {
   const [characters, setCharacters] = useState<CharacterAssetView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const [voiceBusyId, setVoiceBusyId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const cardVoiceInputRef = useRef<HTMLInputElement | null>(null);
+  const targetVoiceCharIdRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     abortRef.current?.abort();
@@ -64,6 +72,48 @@ export function CharacterLibraryScreen() {
     }
   }
 
+  async function handleCardVoiceFile(file: File | undefined) {
+    const charId = targetVoiceCharIdRef.current;
+    targetVoiceCharIdRef.current = null;
+    if (cardVoiceInputRef.current) cardVoiceInputRef.current.value = '';
+    if (!file || !charId) return;
+    setVoiceBusyId(charId);
+    setError(null);
+    try {
+      const prepared = await prepareVoiceAudioWav(file);
+      const publicUrl = await uploadAudioViaPresignedUrl(prepared.blob);
+      const updated = await updateCharacter(charId, { voiceAudioUri: publicUrl });
+      setCharacters((prev) =>
+        prev ? prev.map((c) => (c.id === charId ? updated : c)) : prev,
+      );
+    } catch (e) {
+      setError(
+        e instanceof ApiException
+          ? e.message
+          : e instanceof Error
+            ? e.message
+            : 'อัปโหลดเสียงอ้างอิงไม่สำเร็จ',
+      );
+    } finally {
+      setVoiceBusyId(null);
+    }
+  }
+
+  async function handleRemoveCardVoice(id: string) {
+    setVoiceBusyId(id);
+    setError(null);
+    try {
+      const updated = await updateCharacter(id, { voiceAudioUri: '' });
+      setCharacters((prev) =>
+        prev ? prev.map((c) => (c.id === id ? updated : c)) : prev,
+      );
+    } catch (e) {
+      setError(e instanceof ApiException ? e.message : 'ลบเสียงอ้างอิงไม่สำเร็จ');
+    } finally {
+      setVoiceBusyId(null);
+    }
+  }
+
   return (
     <>
       <div className="app-content">
@@ -94,6 +144,13 @@ export function CharacterLibraryScreen() {
         )}
         {characters !== null && !error && characters.length > 0 && (
           <div className="character-grid">
+            <input
+              ref={cardVoiceInputRef}
+              type="file"
+              accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm"
+              hidden
+              onChange={(e) => void handleCardVoiceFile(e.target.files?.[0])}
+            />
             {characters.map((character) => (
               <div className="card" key={character.id}>
                 <img
@@ -105,6 +162,57 @@ export function CharacterLibraryScreen() {
                 <div style={{ marginTop: 8, fontWeight: 600 }}>{character.name}</div>
                 <div className="muted small">
                   สร้างเมื่อ <span className="tabular-nums">{new Date(character.createdAt).toLocaleDateString('th-TH')}</span>
+                </div>
+                <div className="character-card__voice">
+                  {character.voiceAudioUri ? (
+                    <>
+                      <div className="character-card__voice-label">
+                        <Icon name="mic" size={13} />
+                        <span>เสียงอ้างอิง</span>
+                      </div>
+                      <audio
+                        className="character-card__audio"
+                        controls
+                        preload="none"
+                        src={character.voiceAudioUri}
+                        aria-label={`เสียงอ้างอิงของ ${character.name}`}
+                      />
+                      <div className="row" style={{ gap: 6, marginTop: 6 }}>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          loading={voiceBusyId === character.id}
+                          onClick={() => {
+                            targetVoiceCharIdRef.current = character.id;
+                            cardVoiceInputRef.current?.click();
+                          }}
+                        >
+                          เปลี่ยนเสียง
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={voiceBusyId === character.id}
+                          onClick={() => void handleRemoveCardVoice(character.id)}
+                        >
+                          ลบเสียง
+                        </Button>
+                      </div>
+                    </>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      loading={voiceBusyId === character.id}
+                      onClick={() => {
+                        targetVoiceCharIdRef.current = character.id;
+                        cardVoiceInputRef.current?.click();
+                      }}
+                    >
+                      <Icon name="mic" size={13} />
+                      + เพิ่มเสียงอ้างอิง
+                    </Button>
+                  )}
                 </div>
                 <div className="row" style={{ marginTop: 10, gap: 8 }}>
                   <Button
@@ -153,16 +261,22 @@ function CreateCharacterModal(props: {
   const { onClose, onCreated } = props;
   const [name, setName] = useState('');
   const [previewUrl, setPreviewUrl] = useState('');
+  const [voicePreviewUrl, setVoicePreviewUrl] = useState('');
+  const [voiceFileName, setVoiceFileName] = useState('');
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const voiceInputRef = useRef<HTMLInputElement | null>(null);
   // Deferred upload: keep the selected File locally and only call the upload
   // API when the user submits. uploadedUrlRef caches the publicUrl so retries
   // after a transient save error never re-upload the same file.
   const pendingFileRef = useRef<File | null>(null);
   const previewUrlRef = useRef('');
   const uploadedUrlRef = useRef<string | null>(null);
+  const pendingVoiceFileRef = useRef<File | null>(null);
+  const voicePreviewUrlRef = useRef('');
+  const uploadedVoiceUrlRef = useRef<string | null>(null);
 
   function revokePreview() {
     if (previewUrlRef.current) {
@@ -171,9 +285,17 @@ function CreateCharacterModal(props: {
     }
   }
 
+  function revokeVoicePreview() {
+    if (voicePreviewUrlRef.current) {
+      URL.revokeObjectURL(voicePreviewUrlRef.current);
+      voicePreviewUrlRef.current = '';
+    }
+  }
+
   useEffect(() => {
     return () => {
       revokePreview();
+      revokeVoicePreview();
     };
   }, []);
 
@@ -187,6 +309,27 @@ function CreateCharacterModal(props: {
     previewUrlRef.current = blobUrl;
     setPreviewUrl(blobUrl);
     if (fileInputRef.current) fileInputRef.current.value = '';
+  }
+
+  function handleVoiceFile(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    revokeVoicePreview();
+    pendingVoiceFileRef.current = file;
+    uploadedVoiceUrlRef.current = null;
+    const blobUrl = URL.createObjectURL(file);
+    voicePreviewUrlRef.current = blobUrl;
+    setVoicePreviewUrl(blobUrl);
+    setVoiceFileName(file.name);
+    if (voiceInputRef.current) voiceInputRef.current.value = '';
+  }
+
+  function clearVoiceFile() {
+    revokeVoicePreview();
+    pendingVoiceFileRef.current = null;
+    uploadedVoiceUrlRef.current = null;
+    setVoicePreviewUrl('');
+    setVoiceFileName('');
   }
 
   async function handleSave() {
@@ -215,10 +358,17 @@ function CreateCharacterModal(props: {
         );
         uploadedUrlRef.current = publicUrl;
       }
+      let voicePublicUrl = uploadedVoiceUrlRef.current ?? undefined;
+      if (!voicePublicUrl && pendingVoiceFileRef.current) {
+        const prepared = await prepareVoiceAudioWav(pendingVoiceFileRef.current);
+        voicePublicUrl = await uploadAudioViaPresignedUrl(prepared.blob);
+        uploadedVoiceUrlRef.current = voicePublicUrl;
+      }
       onCreated(
         await createCharacter({
           name: name.trim(),
           sourceUri: publicUrl,
+          voiceAudioUri: voicePublicUrl,
           consentAccepted,
           consentVersion: CHARACTER_CONSENT_VERSION,
         }),
@@ -281,8 +431,50 @@ function CreateCharacterModal(props: {
           </Button>
         </div>
 
+        <div className="voice-ref-box" style={{ marginTop: 12 }}>
+          <input
+            ref={voiceInputRef}
+            type="file"
+            accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm"
+            hidden
+            onChange={(e) => handleVoiceFile(e.target.files?.[0])}
+          />
+          <div className="voice-ref-box__head">
+            <span className="voice-ref-box__title">
+              <Icon name="mic" size={14} />
+              <span>เสียงอ้างอิงของตัวละคร (ไม่บังคับ)</span>
+            </span>
+          </div>
+          <p className="voice-ref-box__hint">
+            แนะนำคลิปเสียงพูดชัดเจน 5–15 วินาที ไม่มีเพลงพื้นหลัง (รองรับ WAV/MP3/M4A)
+          </p>
+          {voicePreviewUrl ? (
+            <div className="voice-ref-box__preview">
+              <audio controls src={voicePreviewUrl} aria-label="ตัวอย่างเสียงอ้างอิง" />
+              <div className="row between" style={{ gap: 8 }}>
+                <span className="muted small" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {voiceFileName}
+                </span>
+                <div className="row" style={{ gap: 6 }}>
+                  <Button variant="outline" size="sm" disabled={saving} onClick={() => voiceInputRef.current?.click()}>
+                    เปลี่ยนไฟล์
+                  </Button>
+                  <Button variant="ghost" size="sm" disabled={saving} onClick={clearVoiceFile}>
+                    ลบ
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <Button variant="outline" size="sm" disabled={saving} onClick={() => voiceInputRef.current?.click()}>
+              <Icon name="mic" size={14} />
+              เลือกไฟล์เสียงอ้างอิง
+            </Button>
+          )}
+        </div>
+
         <div className="character-privacy">
-          รูปใบหน้าของคุณจะถูกใช้เพื่อสร้างตัวละครในวิดีโอเท่านั้น: ประมวลผลผ่านบริการสร้างวิดีโอ
+          รูปใบหน้าและไฟล์เสียงของคุณจะถูกใช้เพื่อสร้างตัวละครในวิดีโอเท่านั้น: ประมวลผลผ่านบริการสร้างวิดีโอ
           (provider), ไม่ใช้เพื่อการอื่น, และคุณสามารถลบตัวละครนี้ได้ทุกเมื่อจากหน้านี้
         </div>
 
@@ -293,7 +485,7 @@ function CreateCharacterModal(props: {
             onChange={(e) => setConsentAccepted(e.target.checked)}
           />
           <span>
-            ฉันมีสิทธิ์ใช้รูปภาพนี้ และยินยอมให้นำไปประมวลผลเพื่อสร้างตัวละคร (Explicit Consent)
+            ฉันมีสิทธิ์ใช้รูปภาพและไฟล์เสียงนี้ (ถ้ามี) และยินยอมให้นำไปประมวลผลเพื่อสร้างตัวละคร (Explicit Consent)
           </span>
         </label>
 

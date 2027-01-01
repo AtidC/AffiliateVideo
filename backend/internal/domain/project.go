@@ -26,6 +26,7 @@ type Project struct {
 
 	ReferenceImages    []string `json:"referenceImages,omitempty"`
 	CharacterID        string   `json:"characterId,omitempty"`
+	VoiceAudioURL      string   `json:"voiceAudioUrl,omitempty"`
 	LatestPlanRevision int      `json:"latestPlanRevision,omitempty"`
 	LatestRunID        string   `json:"latestRunId,omitempty"`
 }

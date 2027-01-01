@@ -16,6 +16,7 @@ import (
 
 var (
 	ErrNotFound          = errors.New("not found")
+	ErrForbidden         = errors.New("forbidden")
 	ErrInvalidState      = errors.New("invalid state")
 	ErrDuplicateKey      = errors.New("duplicate idempotency key")
 	ErrInsufficientFunds = wallet.ErrInsufficientFunds
@@ -39,6 +40,7 @@ type ConfirmRequest struct {
 	Resolution     string
 	GenerateAudio  bool
 	IdempotencyKey string
+	UserNote       string `json:"userNote,omitempty"`
 }
 
 // Service orchestrates generation runs: reserve funds, submit each scene as
@@ -47,15 +49,17 @@ type ConfirmRequest struct {
 // the default MemoryStore keeps the previous behavior; D1-backed stores
 // survive restarts (ADR-05).
 type Service struct {
-	mu        sync.Mutex
-	ledger    wallet.Store
-	generator video.Generator
-	pricing   pricing.Config
-	store     Store
-	runs      map[string]*runState
-	byKey     map[string]string // idempotency key -> run ID
-	now       func() time.Time
-	seq       int
+	mu              sync.Mutex
+	ledger          wallet.Store
+	generator       video.Generator
+	pricing         pricing.Config
+	store           Store
+	runs            map[string]*runState
+	byKey           map[string]string // idempotency key -> run ID
+	minPollInterval time.Duration
+	terminalTTL     time.Duration
+	now             func() time.Time
+	seq             int
 }
 
 type runState struct {
@@ -64,6 +68,54 @@ type runState struct {
 	req              ConfirmRequest
 	outstanding      domain.Satang // funds currently reserved in the wallet for this run
 	reconciledActual domain.Satang // actual cost already captured in the ledger
+	lastPolledAt     time.Time
+}
+
+// SetPollThrottle sets the minimum interval between outbound provider Poll
+// calls for the same run (0 disables throttling).
+func (s *Service) SetPollThrottle(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if d < 0 {
+		d = 0
+	}
+	s.minPollInterval = d
+}
+
+// SetTerminalCacheTTL sets how long terminal runs remain in RAM after their
+// last update before eviction (0 disables eviction). Only enable when backed
+// by a durable Store so evicted runs can be rehydrated via loadState.
+func (s *Service) SetTerminalCacheTTL(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if d < 0 {
+		d = 0
+	}
+	s.terminalTTL = d
+}
+
+func isTerminalRunStatus(st domain.RunStatus) bool {
+	return st == domain.RunSucceeded ||
+		st == domain.RunFailed ||
+		st == domain.RunCancelled ||
+		st == domain.RunReconciliationRequired
+}
+
+func (s *Service) evictExpiredTerminalLocked(now time.Time) {
+	if s.terminalTTL <= 0 {
+		return
+	}
+	for id, st := range s.runs {
+		if !isTerminalRunStatus(st.run.Status) {
+			continue
+		}
+		if now.Sub(st.run.UpdatedAt) >= s.terminalTTL {
+			if st.run.IdempotencyKey != "" && s.byKey[st.run.IdempotencyKey] == id {
+				delete(s.byKey, st.run.IdempotencyKey)
+			}
+			delete(s.runs, id)
+		}
+	}
 }
 
 func NewService(ledger wallet.Store, generator video.Generator, cfg pricing.Config) *Service {
@@ -137,6 +189,7 @@ func (s *Service) ConfirmAndGenerate(ctx context.Context, req ConfirmRequest) (d
 	}
 
 	s.mu.Lock()
+	s.evictExpiredTerminalLocked(s.now().UTC())
 	if req.IdempotencyKey != "" {
 		if id, ok := s.byKey[req.IdempotencyKey]; ok {
 			run := s.runs[id].run
@@ -222,10 +275,12 @@ func (s *Service) ConfirmAndGenerate(ctx context.Context, req ConfirmRequest) (d
 	return s.Run(runID)
 }
 
-// validateReferenceQuota enforces the ADR-06 invariant: 1-49 product images,
-// at most one character image, 50 image_urls total.
+// validateReferenceQuota enforces the app quota: 1-10 product images,
+// at most 5 character images, 15 image_urls total (provider cap is 50),
+// at most 3 reference_video clips, at most 7 voice_audio references,
+// and at most 10 total audio references.
 func validateReferenceQuota(refs []video.ReferenceInput) error {
-	productCount, charCount := 0, 0
+	productCount, charCount, videoCount, voiceCount, audioCount := 0, 0, 0, 0, 0
 	for _, ref := range refs {
 		if strings.TrimSpace(ref.URL) == "" {
 			continue
@@ -235,16 +290,32 @@ func validateReferenceQuota(refs []video.ReferenceInput) error {
 			productCount++
 		case "character_image":
 			charCount++
+		case "reference_video":
+			videoCount++
+		case "voice_audio":
+			voiceCount++
+			audioCount++
+		case "bgm_audio", "audio_reference":
+			audioCount++
 		}
 	}
-	if productCount < 1 || productCount > 49 {
-		return fmt.Errorf("%w: product reference images must be between 1 and 49 (got %d)", ErrInvalidState, productCount)
+	if productCount < 1 || productCount > 10 {
+		return fmt.Errorf("%w: product reference images must be between 1 and 10 (got %d)", ErrInvalidState, productCount)
 	}
-	if charCount > 1 {
-		return fmt.Errorf("%w: at most 1 character reference image is allowed (got %d)", ErrInvalidState, charCount)
+	if charCount > 5 {
+		return fmt.Errorf("%w: at most 5 character reference images are allowed (got %d)", ErrInvalidState, charCount)
 	}
-	if productCount+charCount > 50 {
-		return fmt.Errorf("%w: total reference images must not exceed 50 (got %d)", ErrInvalidState, productCount+charCount)
+	if productCount+charCount > 15 {
+		return fmt.Errorf("%w: total reference images must not exceed 15 (got %d)", ErrInvalidState, productCount+charCount)
+	}
+	if videoCount > 3 {
+		return fmt.Errorf("%w: at most 3 reference videos are allowed (got %d)", ErrInvalidState, videoCount)
+	}
+	if voiceCount > 7 {
+		return fmt.Errorf("%w: at most 7 voice reference audios are allowed (got %d)", ErrInvalidState, voiceCount)
+	}
+	if audioCount > 10 {
+		return fmt.Errorf("%w: at most 10 audio references are allowed (got %d)", ErrInvalidState, audioCount)
 	}
 	return nil
 }
@@ -342,6 +413,14 @@ func (s *Service) Poll(ctx context.Context, runID string) (domain.GenerationRun,
 		return domain.GenerationRun{}, err
 	}
 	s.mu.Lock()
+	now := s.now().UTC()
+	s.evictExpiredTerminalLocked(now)
+	if s.minPollInterval > 0 && !state.lastPolledAt.IsZero() && now.Sub(state.lastPolledAt) < s.minPollInterval {
+		cached := state.run
+		s.mu.Unlock()
+		return cached, nil
+	}
+	state.lastPolledAt = now
 	ids := make([]string, len(state.scenes))
 	for i, sc := range state.scenes {
 		ids[i] = sc.ProviderJobID
@@ -531,6 +610,7 @@ func (s *Service) refreshRunStatusWithDirty(ctx context.Context, runID string, d
 // when the process has restarted (ADR-05).
 func (s *Service) loadState(runID string) (*runState, error) {
 	s.mu.Lock()
+	s.evictExpiredTerminalLocked(s.now().UTC())
 	state, ok := s.runs[runID]
 	s.mu.Unlock()
 	if ok {
@@ -568,6 +648,57 @@ func (s *Service) Run(runID string) (domain.GenerationRun, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return state.run, nil
+}
+
+// Record returns the full snapshot of a generation run including its original
+// request parameters (resolution, aspect ratio, references, userNote).
+func (s *Service) Record(runID string) (RunRecord, error) {
+	state, err := s.loadState(runID)
+	if err != nil {
+		return RunRecord{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return RunRecord{
+		Run:              state.run,
+		Scenes:           append([]domain.GenerationScene(nil), state.scenes...),
+		Request:          state.req,
+		Outstanding:      state.outstanding,
+		ReconciledActual: state.reconciledActual,
+	}, nil
+}
+
+const maxRunNoteRunes = 2000
+
+// UpdateNote saves a user's feedback/note on a specific generation run (take).
+func (s *Service) UpdateNote(ctx context.Context, runID, ownerID, note string) (RunRecord, error) {
+	state, err := s.loadState(runID)
+	if err != nil {
+		return RunRecord{}, err
+	}
+	trimmed := strings.TrimSpace(note)
+	if runes := []rune(trimmed); len(runes) > maxRunNoteRunes {
+		trimmed = string(runes[:maxRunNoteRunes])
+	}
+	s.mu.Lock()
+	if state.run.OwnerID != ownerID {
+		s.mu.Unlock()
+		return RunRecord{}, ErrForbidden
+	}
+	state.req.UserNote = trimmed
+	state.run.UpdatedAt = s.now().UTC()
+	rec := RunRecord{
+		Run:              state.run,
+		Scenes:           append([]domain.GenerationScene(nil), state.scenes...),
+		Request:          state.req,
+		Outstanding:      state.outstanding,
+		ReconciledActual: state.reconciledActual,
+	}
+	s.mu.Unlock()
+	if err := s.persistUpdate(ctx, runID); err != nil {
+		return RunRecord{}, err
+	}
+	return rec, nil
 }
 
 func (s *Service) Scenes(runID string) ([]domain.GenerationScene, error) {

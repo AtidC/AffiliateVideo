@@ -1,16 +1,18 @@
 // Package logger provides request-scoped logging helpers: a context-carried
 // logger + request ID, a mutable error slot for root-cause reporting, and a
-// structured helper for outbound web service / I/O calls.
+// structured compact helper for outbound web service / I/O calls.
 package logger
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
+	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
-const maxIOBodyBytes = 8 << 10 // 8 KB
+// MaxErrorSnippetBytes caps UTF-8-safe short error snippets emitted to JSONL.
+const MaxErrorSnippetBytes = 512
 
 type ctxKey struct{}
 
@@ -91,6 +93,8 @@ func RecordedError(ctx context.Context) string {
 }
 
 // IOEvent describes one outbound web service / I/O call.
+// Input and Output are used strictly for byte sizing and optional opt-in raw
+// payload dumps (LOG_DUMP_DIR); they are never emitted into the main JSONL log.
 type IOEvent struct {
 	// Source identifies the emitting code location as
 	// "package.(*Type).Function" (e.g. "statestore.(*D1Ledger).do").
@@ -104,6 +108,15 @@ type IOEvent struct {
 	URL          string
 	Status       int
 	ElapsedMs    int64
+	ReqBytes     int
+	RespBytes    int
+	Phase        string
+	ErrorKind    string
+	ErrorSnippet string
+	Meta         map[string]any
+	// Input and Output are never written to the main JSONL log. They are used
+	// only to compute req_bytes/resp_bytes (when unset) and to write opt-in
+	// dump files when LOG_DUMP_DIR is enabled and RedactOutput is false.
 	Input        []byte
 	Output       []byte
 	RedactOutput bool
@@ -115,15 +128,17 @@ type IOEvent struct {
 	Level *slog.Level
 }
 
-// LogIO writes one structured line for an outbound call, identified by the
-// `source` field (package/function) instead of a free-form event tag.
+// LogIO writes one compact structured JSONL line for an outbound call,
+// identified by the `source` field (package/function). Raw request/response
+// bodies are never emitted to the main log.
 func LogIO(ctx context.Context, ev IOEvent) {
 	l := FromContext(ctx)
 	attrs := []any{}
 	if ev.Source != "" {
 		attrs = append(attrs, "source", ev.Source)
 	}
-	if id := RequestID(ctx); id != "" {
+	id := RequestID(ctx)
+	if id != "" {
 		attrs = append(attrs, "requestID", id)
 	}
 	attrs = append(attrs,
@@ -135,13 +150,42 @@ func LogIO(ctx context.Context, ev IOEvent) {
 	if ev.Status > 0 {
 		attrs = append(attrs, "status", ev.Status)
 	}
-	if len(ev.Input) > 0 {
-		attrs = append(attrs, "input", loggedBody(ev.Input))
+	reqBytes := ev.ReqBytes
+	if reqBytes == 0 && len(ev.Input) > 0 {
+		reqBytes = len(ev.Input)
+	}
+	if reqBytes > 0 {
+		attrs = append(attrs, "req_bytes", reqBytes)
+	}
+	respBytes := ev.RespBytes
+	if respBytes == 0 && len(ev.Output) > 0 {
+		respBytes = len(ev.Output)
+	}
+	if respBytes > 0 {
+		attrs = append(attrs, "resp_bytes", respBytes)
+	}
+	if ev.Phase != "" {
+		attrs = append(attrs, "phase", ev.Phase)
+	}
+	if ev.ErrorKind != "" {
+		attrs = append(attrs, "error_kind", ev.ErrorKind)
+	}
+	if ev.ErrorSnippet != "" {
+		attrs = append(attrs, "error_snippet", TruncateUTF8(ev.ErrorSnippet, MaxErrorSnippetBytes))
 	}
 	if ev.RedactOutput {
 		attrs = append(attrs, "output", "[redacted]")
-	} else if len(ev.Output) > 0 {
-		attrs = append(attrs, "output", loggedBody(ev.Output))
+	}
+	if len(ev.Meta) > 0 {
+		attrs = append(attrs, "meta", ev.Meta)
+	}
+	if DumpEnabled() && !ev.RedactOutput && (len(ev.Input) > 0 || len(ev.Output) > 0) {
+		path, err := WriteDump(id, ev.Target, ev.Input, ev.Output)
+		if err != nil {
+			attrs = append(attrs, "dump_error", TruncateUTF8(err.Error(), 200))
+		} else if path != "" {
+			attrs = append(attrs, "dump_path", path)
+		}
 	}
 	level := slog.LevelInfo
 	if ev.Level != nil {
@@ -162,18 +206,21 @@ func LogIO(ctx context.Context, ev IOEvent) {
 	l.Log(ctx, level, msg, attrs...)
 }
 
-// loggedBody truncates to 8 KB and parses valid JSON into json.RawMessage so
-// the log line stays structured instead of escaping the payload as a string.
-func loggedBody(body []byte) any {
-	if len(body) == 0 {
-		return nil
+// TruncateUTF8 truncates s to at most maxBytes bytes on a valid UTF-8 rune
+// boundary and ensures the returned string contains valid UTF-8.
+func TruncateUTF8(s string, maxBytes int) string {
+	if maxBytes <= 0 || s == "" {
+		return ""
 	}
-	truncated := body
-	if len(body) > maxIOBodyBytes {
-		truncated = body[:maxIOBodyBytes]
+	if len(s) > maxBytes {
+		end := maxBytes
+		for end > 0 && !utf8.RuneStart(s[end]) {
+			end--
+		}
+		s = s[:end]
 	}
-	if json.Valid(truncated) {
-		return json.RawMessage(truncated)
+	if !utf8.ValidString(s) {
+		return strings.ToValidUTF8(s, "")
 	}
-	return string(truncated)
+	return s
 }

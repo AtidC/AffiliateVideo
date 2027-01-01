@@ -254,3 +254,47 @@ backend/
 8. **[P2 Bug]** `ProductInputScreen` แสดงข้อความ error เก่า `DEEPSEEK_API_KEY` แทน `LLM_API_KEY`
 9. **[P2 Persistence Gap]** Go Backend เก็บ Creative Plans และ Generation Runs ใน RAM เท่านั้น (ยังไม่ต่อ D1 endpoints ที่มีอยู่แล้วใน `worker/src/state.js`)
 10. **[P2 Root Clutter]** ไฟล์ `.env.tmp`, `input.json`, และ `SYSTEM PROMPT v2 — ...txt` วางค้างอยู่ root directory
+
+---
+
+## 6. Modular HappyWan Prompt Pipeline & 3-Tier Model Routing (2026-12-30 — v2.2)
+
+### 6.1 Modular System Prompt Composition
+แทนการใช้ monolithic system prompt ชุดเดียว ระบบประกอบ System Prompt ตามโครงสร้างคลิปและโหมดเสียง (จบในคลิปเดียว ไม่มี `seriesContext` / Story Bible):
+
+```text
+Final System Prompt = Core Rules (v2.0 schema, @ImageN/@VideoN/@AudioN, factuality, Thai pacing 7–10 chars/s)
+                    + Archetype Playbook (presenter | visual_proof | visual_asmr | visual_rhythm | dialogue_skit | narrated_story)
+                    + Voice Mode Module (character | narrator | offscreen_person | none)
+                    + Non-Product Format Exemplar (structure only — never story content)
+```
+
+### 6.2 Independent Voice Modes & 7 Flat Affiliate Presets (Directing DNA)
+- `voiceMode` แยกอิสระจาก `characterMode`: `character`, `narrator` (alias เดิม `offscreen`), `offscreen_person`, `none`
+- **Preset = Directing DNA เท่านั้น:** เมื่อ user เลือก preset จะส่ง `presetId` + `archetype` และปรับค่าเริ่มต้น `voiceMode` / `recommendedSeconds` (`15s` ทุกตัว) โดย **ไม่ยัด template `briefText` ตายตัวลงช่อง `brief`** เพื่อให้ `LLM_CREATIVE` คิดสดตามสินค้าและรูปจริง
+- **7 Flat Presets (ยกเลิกการแบ่ง tab `convert` / `follow` — คง Raw Smartphone color profile + อัปเกรด Kinetic Camera & Editing Energy):**
+  - `product-demo` (`visual_proof`, Tier 1 — โชว์ใช้งานจริง / Demo & Swatch ทุกหมวดสินค้า)
+  - `before-after` (`visual_proof`, Tier 1 — Before–After พร้อม whip-pan / foreground wipe)
+  - `pov-review` (`presenter`/`offscreen_person`, Tier 2 — POV เพื่อนป้ายยา เสียงหลังกล้อง)
+  - `tryon-fit` (`visual_proof`, Tier 1 — ลองใส่ / โชว์ทรงแบบ kinetic)
+  - `problem-compare` (`presenter`, Tier 2 — เทียบเก่า–ใหม่ rapid cut-on-action)
+  - `unboxing-asmr` (`visual_asmr`/`none`, Tier 1 — แกะกล่อง / Macro Texture snappy + close-mic `{SFX}`)
+  - `allure-dance` (`visual_rhythm`/`none`, Tier 1 — โชว์ลุค / ตามบีต, NSFW-safe)
+  - *(Legacy presets ที่ถอดออกจาก UI แต่ยังเก็บ mapping ใน Backend สำหรับ D1 plan เก่า: `emotional-drama`, `relatable-comedy`, `lifestyle-grwm`, `edutainment-tips`)*
+- รายละเอียด schema (`characters[]`, `performanceDirection`, `soundPolicy`, `cameraGrammar`, `ending`, `shots[].beats[]`), legacy mappings และ implementation scope ยึดตาม [happywan-prompt-guide.md](file:///Users/atidc/Works/App/AffiliateVideo/contracts/provider/happywan-prompt-guide.md)
+
+### 6.3 3-Tier Single-Hop Multi-Model Role × Preset Routing (Env-Driven, No Polisher)
+ตัดขั้น `Thai Dialogue Polisher` / Typhoon ออกเพื่อลด latency ลง 1 hop และใช้การ routing ตรงตาม tier ตั้งแต่ Stage 1 (ทุก tier ใช้ `OpenAICompatClient` และ fallback กลับไปที่ `LLM_CREATIVE_MODEL` / `LLM_API_KEY` / `LLM_BASE_URL` เมื่อไม่ได้ตั้งค่าแยก; สามารถใช้ OpenRouter เป็น gateway เดียวได้):
+
+- **Tier 1 (`LLM_CREATIVE_MODEL`):** DeepSeek V4.1 Flash — Visual / Demo / Motion / Proof (`product-demo`, `before-after`, `tryon-fit`, `unboxing-asmr`, `allure-dance`) และเป็น fallback กลาง
+- **Tier 2 (`LLM_SOCIAL_MODEL` + `API_KEY`/`BASE_URL`/`TEMPERATURE`):** Gemini Flash — Thai Social / POV (`pov-review`, `problem-compare`, และ legacy `lifestyle-grwm`, `edutainment-tips`)
+- **Tier 3 (`LLM_STORY_MODEL` + `API_KEY`/`BASE_URL`/`TEMPERATURE`):** Claude Sonnet — Legacy Emotion & Humor (`emotional-drama`, `relatable-comedy`)
+- **Stage 2 (`LLM_COMPILER_MODEL` + `API_KEY`/`BASE_URL`/`TEMPERATURE`):** DeepSeek V4.1 Flash (หรือ A/B test กับ Qwen) — English HappyWan Cinematographer & Physics Compiler
+- **Layer 2 Visual QA (`LLM_QA_MODEL` + `API_KEY`/`BASE_URL`):** GLM 5.3 Flash (รองรับ vision/video input)
+
+### 6.4 Chronological 2-Type Screenplay Shot Model (v2.5)
+- เปลี่ยน canonical shot model จาก 4 `field` คู่ขนาน (`action` / `camera` / `dialogue` / `audio`) มาเป็น **`shots[].beats[]` แบบ 2 ประเภท (`direction` + `line`)** เป็น single source of truth ภายในแต่ละ `shot`:
+  - **`direction`:** รวมภาพ/ท่าทาง, มุมกล้อง/การเคลื่อนกล้อง, `{SFX}` และจังหวะเพลง/ความเงียบไว้ในเนื้อเรื่องเดียว → รองรับทั้งลำดับก่อน-หลัง (เช่น เพลงหยุดกะทันหัน → ยิ้ม → `{SFX}` → พูด) และเหตุการณ์ที่เกิดพร้อมกัน (เช่น ยิ้มกว้างพร้อมกล้อง `zoom in` และ `{SFX}`)
+  - **`line`:** เก็บบทพูดแบบมีโครงสร้าง (`speaker`, `mode`: `synced` | `offscreen` | `vo` | `inner_monologue`, `delivery`, `text`) → รองรับวิดีโอตอบโต้หลายตัวละคร, วิดีโอ `VO` แบบสลับท่อนคลอภาพ, เสียงในใจ, และป้องกัน user แก้ `syntax` พังพร้อมให้ `lint`/QA นับความเร็วพูดภาษาไทยได้แม่น
+- `AssembleHappyWanPrompt` (`backend/internal/usecase/prompt/assembler.go`) ปล่อย `beats[]` ตามลำดับเวลาตรง ๆ โดยไม่ปล่อย `- Action / - Camera / - Dialogue / - Audio` ซ้ำซ้อน (คง fallback สำหรับ plan เก่าใน D1 ที่ยังไม่มี `beats[]`)
+- รายละเอียด contract และ implementation scope ยึดตาม [happywan-prompt-guide.md](file:///Users/atidc/Works/App/AffiliateVideo/contracts/provider/happywan-prompt-guide.md) และใบสั่งงาน [TASK-SCREENPLAY-BEATS.md](file:///Users/atidc/Works/App/AffiliateVideo/docs/handoffs/TASK-SCREENPLAY-BEATS.md)

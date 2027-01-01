@@ -56,3 +56,37 @@ export async function topup(input: {
   });
   return parseWalletSummary(data);
 }
+
+export interface PaymentIntent {
+  id: string;
+  userId: string;
+  amount: number;
+  status: 'pending' | 'succeeded' | 'failed' | 'expired' | string;
+  provider: string;
+  gatewayRef: string;
+  qrImageUrl?: string;
+  expiresAt?: string;
+}
+
+export function createPromptPayTopup(input: {
+  amountSatang: number;
+  idempotencyKey: string;
+}): Promise<PaymentIntent> {
+  return api.post<PaymentIntent>('/v1/payments/promptpay', {
+    amountSatang: input.amountSatang,
+    idempotencyKey: input.idempotencyKey,
+  });
+}
+
+export function getPaymentIntent(id: string): Promise<PaymentIntent> {
+  return api.get<PaymentIntent>(`/v1/payments/${encodeURIComponent(id)}`);
+}
+
+export function simulateMockPayment(
+  id: string,
+  status: 'successful' | 'failed' | 'expired' = 'successful',
+): Promise<PaymentIntent> {
+  return api.post<PaymentIntent>(`/v1/payments/${encodeURIComponent(id)}/simulate`, {
+    status,
+  });
+}

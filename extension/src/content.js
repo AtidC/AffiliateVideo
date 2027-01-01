@@ -2,6 +2,11 @@ const PRODUCT_URL_RE = /\/product\/(\d+)\/(\d+)/;
 const PRODUCT_SLUG_RE = /-i\.(\d+)\.(\d+)/;
 const PRODUCT_CHANNEL = 'affiliate-video';
 
+const STOP_MARKER_TEXT = 'จากร้านเดียวกัน';
+const SUSERCONTENT_MP4_RE =
+  /^https:\/\/[^/?#]+\.susercontent\.com\/[^?#]*\.mp4(?:[?#].*)?$/i;
+const IGNORED_TEXT_PARENTS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
+
 function findProductIds(url) {
   const m = url.match(PRODUCT_URL_RE) || url.match(PRODUCT_SLUG_RE);
   return m ? { shopId: m[1], itemId: m[2] } : null;
@@ -53,8 +58,102 @@ function isExcludedHash(hash) {
   return EXCLUDED_HASH_SEGMENTS.has(hash.split('-')[1]);
 }
 
-function extractMedia() {
+function getAttr(element, name) {
+  if (!element || typeof element.getAttribute !== 'function') return null;
+  return element.getAttribute(name);
+}
+
+function findStopElement(root) {
+  let found = null;
+  function walk(node) {
+    if (!node || found) return;
+    if (node.nodeType === 3) {
+      const parent = node.parentNode;
+      const parentTag = (parent?.tagName || '').toUpperCase();
+      if (IGNORED_TEXT_PARENTS.has(parentTag)) return;
+      if ((node.nodeValue || '').trim() === STOP_MARKER_TEXT) {
+        found = parent || node;
+      }
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const tag = (node.tagName || '').toUpperCase();
+    if (IGNORED_TEXT_PARENTS.has(tag)) return;
+    const children = node.childNodes || [];
+    for (let i = 0; i < children.length; i += 1) {
+      walk(children[i]);
+      if (found) return;
+    }
+  }
+  walk(root);
+  return found;
+}
+
+function buildOrderMap(root) {
+  const order = new Map();
+  let index = 0;
+  function walk(node) {
+    if (!node) return;
+    order.set(node, index++);
+    const children = node.childNodes || [];
+    for (let i = 0; i < children.length; i += 1) {
+      walk(children[i]);
+    }
+  }
+  walk(root);
+  return order;
+}
+
+function isAfterStop(element, stopElement, orderMap) {
+  if (!stopElement || !element) return false;
+  if (typeof stopElement.compareDocumentPosition === 'function') {
+    const pos = stopElement.compareDocumentPosition(element);
+    // DOCUMENT_POSITION_FOLLOWING (4) or DOCUMENT_POSITION_CONTAINED_BY (16)
+    return Boolean(pos & (4 | 16));
+  }
+  if (orderMap) {
+    const stopIdx = orderMap.get(stopElement);
+    const elIdx = orderMap.get(element);
+    if (stopIdx !== undefined && elIdx !== undefined) {
+      return elIdx >= stopIdx;
+    }
+  }
+  return false;
+}
+
+function collectElements(root, selector, predicate) {
+  if (root && typeof root.querySelectorAll === 'function') {
+    try {
+      return Array.from(root.querySelectorAll(selector));
+    } catch {
+      // Fall through to recursive collector.
+    }
+  }
+  const out = [];
+  function walk(node) {
+    if (!node) return;
+    if (node.nodeType === 1) {
+      const tag = (node.tagName || '').toUpperCase();
+      if (IGNORED_TEXT_PARENTS.has(tag)) return;
+      if (predicate(node)) out.push(node);
+    }
+    const children = node.childNodes || [];
+    for (let i = 0; i < children.length; i += 1) {
+      walk(children[i]);
+    }
+  }
+  walk(root);
+  return out;
+}
+
+function extractMediaFromRoot(root, doc) {
   const mediaByHash = new Map();
+  const videoSet = new Set();
+  const stopElement = findStopElement(root);
+  const orderMap =
+    stopElement && typeof stopElement.compareDocumentPosition !== 'function'
+      ? buildOrderMap(root)
+      : null;
 
   function addUrl(rawUrl, element) {
     if (!rawUrl) return;
@@ -68,6 +167,13 @@ function extractMedia() {
     mediaByHash.set(hash, { hash });
   }
 
+  function addVideoUrl(rawUrl) {
+    if (!rawUrl) return;
+    const url = rawUrl.trim();
+    if (!url || !SUSERCONTENT_MP4_RE.test(url)) return;
+    videoSet.add(url);
+  }
+
   function addSrcset(value, element) {
     if (!value) return;
     value.split(',').forEach((entry) => {
@@ -76,31 +182,74 @@ function extractMedia() {
     });
   }
 
-  // Scan every <img>/<source> in the document. No class-name dependency:
-  // Shopee's generated class names change between deploys.
-  document.querySelectorAll('img, source').forEach((element) => {
+  // Scan every <img>/<source>/<video> in the document in DOM order, stopping
+  // immediately once media appears after "จากร้านเดียวกัน".
+  const mediaElements = collectElements(root, 'img, source, video', (node) => {
+    const tag = (node.tagName || '').toUpperCase();
+    return tag === 'IMG' || tag === 'SOURCE' || tag === 'VIDEO';
+  });
+  for (let i = 0; i < mediaElements.length; i += 1) {
+    const element = mediaElements[i];
+    if (isAfterStop(element, stopElement, orderMap)) break;
+    const tag = (element.tagName || '').toUpperCase();
+    if (tag === 'VIDEO') {
+      addVideoUrl(element.currentSrc);
+      addVideoUrl(element.src);
+      addVideoUrl(getAttr(element, 'data-src'));
+      addUrl(getAttr(element, 'poster') || element.poster, null);
+      continue;
+    }
     addUrl(element.currentSrc, element);
     addUrl(element.src, element);
-    addSrcset(element.getAttribute('srcset'), element);
-    addUrl(element.getAttribute('data-src'), element);
-    addSrcset(element.getAttribute('data-srcset'), element);
-    addUrl(element.getAttribute('data-lazy-src'), element);
-    addUrl(element.getAttribute('data-original'), element);
-  });
+    addSrcset(getAttr(element, 'srcset'), element);
+    addUrl(getAttr(element, 'data-src'), element);
+    addSrcset(getAttr(element, 'data-srcset'), element);
+    addUrl(getAttr(element, 'data-lazy-src'), element);
+    addUrl(getAttr(element, 'data-original'), element);
+    if (tag === 'SOURCE') {
+      addVideoUrl(element.src);
+      addVideoUrl(getAttr(element, 'data-src'));
+    }
+  }
 
-  // og:image is a reliable fallback for the main product image.
-  const ogImage = document.querySelector('meta[property="og:image"]');
-  if (ogImage?.content) addUrl(ogImage.content, null);
+  // og:image / og:video are reliable fallbacks for the main product media.
+  if (doc && typeof doc.querySelector === 'function') {
+    const ogImage = doc.querySelector('meta[property="og:image"]');
+    if (ogImage?.content) addUrl(ogImage.content, null);
+
+    [
+      'meta[property="og:video"]',
+      'meta[property="og:video:url"]',
+      'meta[property="og:video:secure_url"]',
+    ].forEach((selector) => {
+      const meta = doc.querySelector(selector);
+      if (meta?.content) addVideoUrl(meta.content);
+    });
+  }
 
   // Some galleries render thumbnails as CSS background-image.
-  document.querySelectorAll('[style*="susercontent"]').forEach((element) => {
-    const style = element.getAttribute('style') || '';
+  const styledElements = collectElements(root, '[style*="susercontent"]', (node) =>
+    (getAttr(node, 'style') || '').includes('susercontent'),
+  );
+  for (let i = 0; i < styledElements.length; i += 1) {
+    const element = styledElements[i];
+    if (isAfterStop(element, stopElement, orderMap)) break;
+    const style = getAttr(element, 'style') || '';
     for (const match of style.matchAll(/url\((['"]?)([^)'"]+)\1\)/g)) {
       addUrl(match[2], element);
+      addVideoUrl(match[2]);
     }
-  });
+  }
 
-  return [...mediaByHash.values()];
+  return {
+    media: [...mediaByHash.values()],
+    videos: [...videoSet],
+  };
+}
+
+function extractMedia() {
+  const root = document.body || document.documentElement;
+  return extractMediaFromRoot(root, document);
 }
 
 function isGenericShopeeTitle(title) {
@@ -132,6 +281,7 @@ function readSnapshot() {
     document.querySelector('.UBe8YR')?.textContent?.trim() ||
     document.querySelector('meta[property="og:description"]')?.content?.trim() ||
     '';
+  const extracted = extractMedia();
 
   return {
     url: location.href,
@@ -139,7 +289,8 @@ function readSnapshot() {
     itemId: ids.itemId,
     title,
     description,
-    media: extractMedia(),
+    media: extracted.media,
+    videos: extracted.videos,
   };
 }
 
@@ -161,15 +312,26 @@ function sendSnapshot() {
   }, 150);
 }
 
-sendSnapshot();
+if (typeof chrome !== 'undefined' && chrome.runtime && typeof document !== 'undefined') {
+  sendSnapshot();
 
-const observer = new MutationObserver(sendSnapshot);
-observer.observe(document.documentElement, {
-  childList: true,
-  subtree: true,
-  attributes: true,
-  attributeFilter: ['src', 'srcset', 'data-src', 'content'],
-});
+  const observer = new MutationObserver(sendSnapshot);
+  observer.observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['src', 'srcset', 'data-src', 'content', 'poster'],
+  });
 
-document.addEventListener('load', sendSnapshot, true);
-window.addEventListener('resize', sendSnapshot);
+  document.addEventListener('load', sendSnapshot, true);
+  document.addEventListener('loadedmetadata', sendSnapshot, true);
+  window.addEventListener('resize', sendSnapshot);
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    STOP_MARKER_TEXT,
+    SUSERCONTENT_MP4_RE,
+    extractMediaFromRoot,
+  };
+}

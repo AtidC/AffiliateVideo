@@ -23,6 +23,7 @@ function lint(overrides: {
   referenceCount?: number;
   durationSeconds?: number;
   hasCharacterImage?: boolean;
+  videoReferenceCount?: number;
 }) {
   const rawPrompt = overrides.rawPrompt ?? basePrompt;
   return runPromptLint({
@@ -31,6 +32,7 @@ function lint(overrides: {
     referenceCount: overrides.referenceCount ?? 2,
     durationSeconds: overrides.durationSeconds ?? 10,
     hasCharacterImage: overrides.hasCharacterImage,
+    videoReferenceCount: overrides.videoReferenceCount,
   });
 }
 
@@ -102,6 +104,33 @@ describe('runPromptLint', () => {
     const issue = result.issues.find((i) => i.rule === 'thai_speech_pacing');
     expect(issue?.severity).toBe('warning');
     expect(issue?.message).toContain('Shot 1');
+  });
+
+  it('ignores Thai combining marks, whitespace, and punctuation in thai_speech_pacing', () => {
+    const raw = basePrompt.replace(
+      'เช้าที่ดี',
+      'โห๊ะ! เสื้อตัวนี้ปาดไหล่แล้วโบว์ลายทางนี่คือปังมาก',
+    );
+    const result = lint({ rawPrompt: raw });
+    expect(result.issues.find((i) => i.rule === 'thai_speech_pacing')).toBeUndefined();
+  });
+
+  it('ignores multi-speaker attribution labels in thai_speech_pacing', () => {
+    const raw = basePrompt.replace(
+      'เช้าที่ดี',
+      'คนดู (หลังกล้อง): "เสื้อตัวนี้ผ้านุ่มจริงป่ะ?" / ตัวละครหลัก: "นุ่มมากแก ใส่สบายเลย"',
+    );
+    const result = lint({ rawPrompt: raw });
+    expect(result.issues.find((i) => i.rule === 'thai_speech_pacing')).toBeUndefined();
+  });
+
+  it('flags video_tag_bounds when prompt references @VideoN beyond attached count', () => {
+    const raw = basePrompt.replace('She applies serum', 'Follow @Video2 motion');
+    const result = lint({ rawPrompt: raw, videoReferenceCount: 1 });
+    const issue = result.issues.find((i) => i.rule === 'video_tag_bounds');
+    expect(issue?.severity).toBe('warning');
+    expect(issue?.message).toContain('@Video2');
+    expect(lint({ rawPrompt: raw, videoReferenceCount: 2 }).issues.find((i) => i.rule === 'video_tag_bounds')).toBeUndefined();
   });
 
   it('reports system_negative_present as info when the negative prompt is missing', () => {

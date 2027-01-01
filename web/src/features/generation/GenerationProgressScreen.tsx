@@ -260,7 +260,7 @@ export function GenerationProgressScreen() {
     }
     const resultPath = projectId
       ? `/projects/${encodeURIComponent(projectId)}/result`
-      : '/projects';
+      : '/videos';
     const goToResult = () => {
       navigate(resultPath, { replace: true, state: { run } });
     };
@@ -450,18 +450,18 @@ export function GenerationProgressScreen() {
                       <Icon name="plusCircle" size={16} />
                       สร้างวิดีโออื่นรอ
                     </Button>
-                    <Button variant="outline" onClick={() => navigate('/projects')}>
-                      ไปหน้าโปรเจกต์
+                    <Button variant="outline" onClick={() => navigate('/videos')}>
+                      ไปหน้าวิดีโอของฉัน
                     </Button>
                   </>
                 )}
 
                 {isFailed && nsfwBlocked && (
                   <>
-                    <Button variant="outline" onClick={() => navigate('/projects')}>
-                      ไปหน้าโปรเจกต์
+                    <Button variant="outline" onClick={() => navigate('/videos')}>
+                      ไปหน้าวิดีโอของฉัน
                     </Button>
-                    <Button variant="primary" onClick={() => navigate(promptPath)}>
+                    <Button variant="primary" onClick={() => navigate(promptPath, { state: { from: '/videos' } })}>
                       กลับไปแก้ Prompt / รูปอ้างอิง
                     </Button>
                   </>
@@ -469,10 +469,10 @@ export function GenerationProgressScreen() {
 
                 {isFailed && !nsfwBlocked && (
                   <>
-                    <Button variant="outline" onClick={() => navigate('/projects')}>
-                      ไปหน้าโปรเจกต์
+                    <Button variant="outline" onClick={() => navigate('/videos')}>
+                      ไปหน้าวิดีโอของฉัน
                     </Button>
-                    <Button variant="outline" onClick={() => navigate(promptPath)}>
+                    <Button variant="outline" onClick={() => navigate(promptPath, { state: { from: '/videos' } })}>
                       กลับไปแก้ Prompt
                     </Button>
                     {!isMultiSceneLegacy && primaryScene?.status === 'failed' && (

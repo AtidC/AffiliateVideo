@@ -15,7 +15,46 @@ export interface LintResult {
   issues: LintIssue[];
 }
 
-const THAI_SPEECH_CHARS_PER_SECOND = 5.0;
+const THAI_SPEECH_CHARS_PER_SECOND = 11.0;
+
+const SPEAKER_TURN_SPLIT_RE = /(?:\r?\n|\s+\|\s+|\s+\/\s+)/;
+const SPEAKER_PREFIX_RE = /^\s*(\[[^\]]{1,40}\]|[^:"“”]{1,40})\s*:\s*(.*)$/;
+const SPEAKER_KEYWORDS = [
+  'speaker', 'host', 'viewer', 'narrator', 'voice', 'presenter', 'cameraman',
+  'friend', 'customer', 'off-screen', 'offscreen',
+  'คนดู', 'ผู้ชม', 'ตัวละคร', 'ผู้พูด', 'ผู้บรรยาย', 'ตากล้อง', 'เพื่อน',
+  'พิธีกร', 'คนขาย', 'แอดมิน', 'ลูกค้า', 'เสียง', 'หลังกล้อง', 'ในจอ',
+];
+
+function looksLikeSpeakerLabel(label: string): boolean {
+  const trimmed = label.trim();
+  if (!trimmed || trimmed.length > 40) return false;
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) return true;
+  const lower = trimmed.toLowerCase();
+  return SPEAKER_KEYWORDS.some((kw) => lower.includes(kw));
+}
+
+/** Strips speaker-attribution prefixes (e.g. `คนดู (หลังกล้อง):`, `[Viewer]:`) before counting spoken Thai characters. */
+export function stripSpeakerLabels(text: string): string {
+  return text
+    .split(SPEAKER_TURN_SPLIT_RE)
+    .map((part) => {
+      const trimmed = part.trim();
+      if (!trimmed) return '';
+      const match = SPEAKER_PREFIX_RE.exec(trimmed);
+      if (match && looksLikeSpeakerLabel(match[1])) {
+        return match[2].trim();
+      }
+      return trimmed;
+    })
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** Counts base spoken characters, ignoring speaker labels, combining marks (vowels/tone marks), whitespace, and punctuation. */
+export function countSpokenChars(text: string): number {
+  return stripSpeakerLabels(text).replace(/[\p{Mn}\p{P}\p{S}\s]/gu, '').length;
+}
 
 /**
  * Layer 1 instant deterministic lint (0ms, free). Pure function — no network
@@ -27,9 +66,17 @@ export function runPromptLint(input: {
   referenceCount: number;
   durationSeconds: number;
   hasCharacterImage?: boolean;
+  videoReferenceCount?: number;
 }): LintResult {
   const issues: LintIssue[] = [];
-  const { rawPrompt, parsed, referenceCount, durationSeconds, hasCharacterImage } = input;
+  const {
+    rawPrompt,
+    parsed,
+    referenceCount,
+    durationSeconds,
+    hasCharacterImage,
+    videoReferenceCount,
+  } = input;
 
   if (rawPrompt.length > MAX_PROMPT_CHARS) {
     issues.push({
@@ -50,6 +97,20 @@ export function runPromptLint(input: {
       severity: 'warning',
       message: `Prompt อ้างถึง @Image${maxTag} แต่คุณเลือกรูปไว้เพียง ${maxAllowedTag} รูป — ตรวจสอบการจับคู่รูปอ้างอิง`,
     });
+  }
+
+  if (videoReferenceCount !== undefined) {
+    const videoTagNumbers = [...rawPrompt.matchAll(/@Video(\d+)/gi)]
+      .map((m) => Number(m[1]))
+      .filter((n) => Number.isInteger(n) && n > 0);
+    const maxVideoTag = videoTagNumbers.length > 0 ? Math.max(...videoTagNumbers) : 0;
+    if (maxVideoTag > videoReferenceCount) {
+      issues.push({
+        rule: 'video_tag_bounds',
+        severity: 'warning',
+        message: `Prompt อ้างถึง @Video${maxVideoTag} แต่คุณแนบวิดีโออ้างอิงไว้เพียง ${videoReferenceCount} คลิป`,
+      });
+    }
   }
 
   const shots = [...parsed.shots].sort((a, b) => a.startSec - b.startSec);
@@ -78,12 +139,13 @@ export function runPromptLint(input: {
     const shotDuration = Number.isFinite(shot.endSec) && Number.isFinite(shot.startSec)
       ? shot.endSec - shot.startSec
       : 0;
+    const spokenCount = countSpokenChars(shot.dialogue);
     const budget = (shotDuration > 0 ? shotDuration : durationSeconds) * THAI_SPEECH_CHARS_PER_SECOND;
-    if (budget > 0 && shot.dialogue.length > budget) {
+    if (budget > 0 && spokenCount > budget) {
       issues.push({
         rule: 'thai_speech_pacing',
         severity: 'warning',
-        message: `Shot ${shot.index}: บทพูดยาว ${shot.dialogue.length} ตัวอักษร เกินจังหวะพูดโดยประมาณ (${budget.toFixed(0)} ตัวอักษรสำหรับ ${shotDuration > 0 ? shotDuration : durationSeconds}s) — heuristic`,
+        message: `Shot ${shot.index}: บทพูดยาว ${spokenCount} ตัวอักษร เกินจังหวะพูดโดยประมาณ (${budget.toFixed(0)} ตัวอักษรสำหรับ ${shotDuration > 0 ? shotDuration : durationSeconds}s) — heuristic`,
       });
     }
   }

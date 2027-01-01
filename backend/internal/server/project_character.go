@@ -23,6 +23,7 @@ type createProjectRequest struct {
 	Brief           string   `json:"brief"`
 	Format          string   `json:"format"`
 	CharacterID     string   `json:"characterId"`
+	VoiceAudioURL   string   `json:"voiceAudioUrl"`
 }
 
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
@@ -44,6 +45,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		Brief:           req.Brief,
 		Format:          req.Format,
 		CharacterID:     req.CharacterID,
+		VoiceAudioURL:   req.VoiceAudioURL,
 	})
 	if err != nil {
 		writeProjectError(w, r, err)
@@ -81,7 +83,8 @@ func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateProjectRequest struct {
-	ReferenceImages []string `json:"referenceImages"`
+	ReferenceImages *[]string `json:"referenceImages,omitempty"`
+	VoiceAudioURL   *string   `json:"voiceAudioUrl,omitempty"`
 }
 
 func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +98,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
 	}
-	p, err := s.projects.UpdateReferences(r.Context(), userID, r.PathValue("id"), req.ReferenceImages)
+	p, err := s.projects.Update(r.Context(), userID, r.PathValue("id"), req.ReferenceImages, req.VoiceAudioURL)
 	if err != nil {
 		writeProjectError(w, r, err)
 		return
@@ -120,10 +123,11 @@ func writeProjectError(w http.ResponseWriter, r *http.Request, err error) {
 // --- Character-Only Library (AGENTS.md §3.9) ---
 
 type createCharacterRequest struct {
-	Name             string `json:"name"`
-	SourceURI        string `json:"sourceUri"`
-	ConsentAccepted  bool   `json:"consentAccepted"`
-	ConsentVersion   string `json:"consentVersion"`
+	Name            string `json:"name"`
+	SourceURI       string `json:"sourceUri"`
+	VoiceAudioURI   string `json:"voiceAudioUri"`
+	ConsentAccepted bool   `json:"consentAccepted"`
+	ConsentVersion  string `json:"consentVersion"`
 }
 
 func (s *Server) handleCreateCharacter(w http.ResponseWriter, r *http.Request) {
@@ -138,10 +142,11 @@ func (s *Server) handleCreateCharacter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, err := s.characters.Create(r.Context(), userID, character.CreateInput{
-		Name:            req.Name,
-		SourceURI:       req.SourceURI,
-		ConsentAccepted: req.ConsentAccepted,
-		ConsentVersion:  req.ConsentVersion,
+		Name:              req.Name,
+		SourceURI:         req.SourceURI,
+		VoiceAudioURI:     req.VoiceAudioURI,
+		ConsentAccepted:   req.ConsentAccepted,
+		ConsentVersion:    req.ConsentVersion,
 		ConsentAcceptedAt: s.now(),
 	})
 	if err != nil {
@@ -180,7 +185,8 @@ func (s *Server) handleGetCharacter(w http.ResponseWriter, r *http.Request) {
 }
 
 type renameCharacterRequest struct {
-	Name string `json:"name"`
+	Name          *string `json:"name,omitempty"`
+	VoiceAudioURI *string `json:"voiceAudioUri,omitempty"`
 }
 
 func (s *Server) handleRenameCharacter(w http.ResponseWriter, r *http.Request) {
@@ -194,7 +200,7 @@ func (s *Server) handleRenameCharacter(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
 	}
-	c, err := s.characters.Rename(r.Context(), userID, r.PathValue("id"), req.Name)
+	c, err := s.characters.Update(r.Context(), userID, r.PathValue("id"), req.Name, req.VoiceAudioURI)
 	if err != nil {
 		writeCharacterError(w, r, err)
 		return

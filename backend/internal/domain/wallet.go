@@ -32,12 +32,16 @@ type WalletTransaction struct {
 }
 
 type PaymentIntent struct {
-	ID             string    `json:"id"`
-	UserID         string    `json:"userId"`
-	Amount         Satang    `json:"amount"`
-	Status         string    `json:"status"` // pending, succeeded, failed
-	GatewayRef     string    `json:"gatewayRef"`
-	IdempotencyKey string    `json:"idempotencyKey"`
-	CreatedAt      time.Time `json:"createdAt"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	ID             string     `json:"id"`
+	UserID         string     `json:"userId"`
+	Amount         Satang     `json:"amount"`
+	Status         string     `json:"status"` // pending, succeeded, failed, expired
+	Provider       string     `json:"provider"`
+	GatewayRef     string     `json:"gatewayRef"`
+	SourceID       string     `json:"sourceId,omitempty"`
+	QRImageURL     string     `json:"qrImageUrl,omitempty"`
+	ExpiresAt      *time.Time `json:"expiresAt,omitempty"`
+	IdempotencyKey string     `json:"idempotencyKey"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	UpdatedAt      time.Time  `json:"updatedAt"`
 }

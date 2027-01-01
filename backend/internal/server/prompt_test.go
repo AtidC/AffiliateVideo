@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/AtidC/AffiliateVideo/backend/internal/adapter/llm"
+	"github.com/AtidC/AffiliateVideo/backend/internal/domain"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/prompt"
 )
 
@@ -197,8 +198,21 @@ func TestCreativePreviewRequiresTitle(t *testing.T) {
 	}
 }
 
-func TestGetPlanLatestAndZero(t *testing.T) {
+// TestGetPlanLatest404WithoutDoubleQuery verifies that GET
+// /v1/projects/{id}/prompts/latest on a project with no plan returns 404
+// without hitting the store twice (the SyncStoryboardGrid fallback must not
+// re-query when the first read already reported ErrNotFound).
+func TestGetPlanLatest404WithoutDoubleQuery(t *testing.T) {
 	s := newCreativeServer()
+	h := s.Handler()
+
+	rec := doJSON(t, h, http.MethodGet, "/v1/projects/p-missing/prompts/latest", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestGetPlanLatestAndZero(t *testing.T) {	s := newCreativeServer()
 	h := s.Handler()
 
 	if rec := doJSON(t, h, http.MethodPost, "/v1/projects/p1/prompt", map[string]any{
@@ -318,5 +332,151 @@ func TestQACheckInvalidBodyReturns400(t *testing.T) {
 	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid body status = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestGeneratePromptValidatesCastAndClipAudio(t *testing.T) {
+	s := newCreativeServer()
+	h := s.Handler()
+
+	// Valid cast (without speakingRole) + clipAudio accepted.
+	rec := doJSON(t, h, http.MethodPost, "/v1/projects/p-cast/prompt", map[string]any{
+		"productTitle": "Serum",
+		"cast": []map[string]any{
+			{
+				"name": "เมย์", "visualSource": "ai", "voiceSource": "ai",
+			},
+		},
+		"clipAudio": map[string]any{
+			"noSpeech": false,
+			"narrator": map[string]any{"enabled": false, "source": "ai"},
+			"bgm":      map[string]any{"mode": "none"},
+		},
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("valid cast status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Deprecated speakingRole is optional/ignored (even if empty or legacy value).
+	rec = doJSON(t, h, http.MethodPost, "/v1/projects/p-cast-legacy/prompt", map[string]any{
+		"productTitle": "Serum",
+		"cast": []map[string]any{
+			{
+				"name": "เมย์", "visualSource": "ai", "speakingRole": "inner_monologue", "voiceSource": "ai",
+			},
+		},
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("legacy speakingRole status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Invalid visualSource enum rejected with 400.
+	rec = doJSON(t, h, http.MethodPost, "/v1/projects/p-cast/prompt", map[string]any{
+		"productTitle": "Serum",
+		"cast": []map[string]any{
+			{
+				"name": "เมย์", "visualSource": "invalid_source", "voiceSource": "ai",
+			},
+		},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid cast enum status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Insecure http audioUrl rejected with 400.
+	rec = doJSON(t, h, http.MethodPost, "/v1/projects/p-cast/prompt", map[string]any{
+		"productTitle": "Serum",
+		"clipAudio": map[string]any{
+			"bgm": map[string]any{"mode": "bgm_reference", "audioUrl": "http://insecure.example.com/bgm.wav"},
+		},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("insecure bgm audioUrl status = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestExpectedCastAudioURLsRespectsNoSpeech(t *testing.T) {
+	cast := []domain.CastMemberSpec{
+		{Name: "เมย์", VisualSource: domain.VisualSourceAI, SpeakingRole: domain.SpeakingRoleSilent, VoiceSource: domain.VoiceSourceVoiceReference, AudioURL: "https://cdn.example.com/may.wav"},
+	}
+	withSpeech := &domain.ClipAudioSpec{
+		NoSpeech: false,
+		Narrator: domain.NarratorAudioSpec{Enabled: true, Source: domain.VoiceSourceVocalTrack, AudioURL: "https://cdn.example.com/narr.wav"},
+		BGM:      domain.BGMAudioSpec{Mode: domain.BGMModeBGMReference, AudioURL: "https://cdn.example.com/bgm.wav"},
+	}
+	got := expectedCastAudioURLs(cast, withSpeech)
+	if len(got) != 3 || got[0] != "https://cdn.example.com/may.wav" || got[1] != "https://cdn.example.com/narr.wav" || got[2] != "https://cdn.example.com/bgm.wav" {
+		t.Fatalf("withSpeech expectedCastAudioURLs = %v", got)
+	}
+
+	noSpeech := &domain.ClipAudioSpec{
+		NoSpeech: true,
+		Narrator: domain.NarratorAudioSpec{Enabled: true, Source: domain.VoiceSourceVocalTrack, AudioURL: "https://cdn.example.com/narr.wav"},
+		BGM:      domain.BGMAudioSpec{Mode: domain.BGMModeBGMReference, AudioURL: "https://cdn.example.com/bgm.wav"},
+	}
+	gotNoSpeech := expectedCastAudioURLs(cast, noSpeech)
+	if len(gotNoSpeech) != 1 || gotNoSpeech[0] != "https://cdn.example.com/bgm.wav" {
+		t.Fatalf("noSpeech expectedCastAudioURLs = %v, want [bgm.wav]", gotNoSpeech)
+	}
+}
+
+func TestGeneratePromptValidatesProductImageEditsAndTraits(t *testing.T) {
+	s := newCreativeServer()
+	h := s.Handler()
+
+	// Valid productImageEdits, visualTraits, and referenceTraits accepted.
+	rec := doJSON(t, h, http.MethodPost, "/v1/projects/p-edits/prompt", map[string]any{
+		"productTitle":      "เสื้อครอป",
+		"productImages":     []string{"https://cdn.example.com/1.jpg", "https://cdn.example.com/2.jpg", "https://cdn.example.com/3.jpg"},
+		"productImageEdits": []string{"CROP_HEAD", " blur_face ", ""},
+		"cast": []map[string]any{
+			{
+				"name":            "สาวอวบ",
+				"visualSource":    "saved",
+				"imageUrl":        "https://cdn.example.com/char.jpg",
+				"referenceTraits": []string{"face", "body"},
+				"voiceSource":     "ai",
+			},
+			{
+				"name":         "AI เพื่อน",
+				"visualSource": "ai",
+				"visualTraits": "หญิงไทยวัย 25 ผมประบ่า",
+				"voiceSource":  "ai",
+			},
+		},
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("valid edits status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Invalid productImageEdits rejected with 400.
+	rec = doJSON(t, h, http.MethodPost, "/v1/projects/p-edits/prompt", map[string]any{
+		"productTitle":      "เสื้อครอป",
+		"productImageEdits": []string{"blur_hair"},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid productImageEdits status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Invalid referenceTraits rejected with 400.
+	rec = doJSON(t, h, http.MethodPost, "/v1/projects/p-edits/prompt", map[string]any{
+		"productTitle": "เสื้อครอป",
+		"cast": []map[string]any{
+			{"name": "เมย์", "visualSource": "saved", "imageUrl": "https://cdn.example.com/c.jpg", "referenceTraits": []string{"eyes"}, "voiceSource": "ai"},
+		},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid referenceTraits status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Overlong visualTraits rejected with 400.
+	rec = doJSON(t, h, http.MethodPost, "/v1/projects/p-edits/prompt", map[string]any{
+		"productTitle": "เสื้อครอป",
+		"cast": []map[string]any{
+			{"name": "AI", "visualSource": "ai", "visualTraits": strings.Repeat("ก", 301), "voiceSource": "ai"},
+		},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("overlong visualTraits status = %d body=%s", rec.Code, rec.Body.String())
 	}
 }

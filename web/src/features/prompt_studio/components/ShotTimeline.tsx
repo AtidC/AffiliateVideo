@@ -67,7 +67,7 @@ function ShotCard({
             }}
           >
             <Icon name="edit" size={14} />
-            <span>แก้ไขช็อตนี้</span>
+            <span>แก้ไข</span>
           </button>
         )}
       </div>

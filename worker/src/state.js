@@ -21,6 +21,10 @@
 //   POST /state/run/update                        {run, scenes}
 //   GET  /state/run/by-key?key=...                -> run id or 404
 
+//   GET  /state/pricing?provider=...&model=...    -> active pricing rates
+//   POST /state/payment-intent                    {id, userId, amount, status, ...}
+//   GET  /state/payment-intent?id=... | ?chargeId=... | ?key=...
+
 function stateDB(env) {
   return env.STATE_DB;
 }
@@ -49,6 +53,11 @@ async function readBody(request) {
   } catch {
     return null;
   }
+}
+
+function isMissingColumnError(e) {
+  const msg = String((e && e.message) || e).toLowerCase();
+  return msg.includes('no such column') || msg.includes('has no column named');
 }
 
 function nowISO() {
@@ -354,22 +363,46 @@ async function putProject(env, body) {
     return err(400, 'invalid_request', 'id, ownerId and status are required');
   }
   const now = nowISO();
-  await stateDB(env).prepare(
-    `INSERT INTO projects (id, owner_id, product_url, product_title, thumbnail_url, reference_images_json, brief, format, character_id, status, latest_plan_revision, latest_run_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET product_url = excluded.product_url, product_title = excluded.product_title,
-       thumbnail_url = excluded.thumbnail_url, reference_images_json = excluded.reference_images_json,
-       brief = excluded.brief, format = excluded.format, character_id = excluded.character_id,
-       status = excluded.status, latest_plan_revision = excluded.latest_plan_revision,
-       latest_run_id = excluded.latest_run_id, updated_at = excluded.updated_at`
-  ).bind(
-    body.id, body.ownerId, body.productUrl || null, body.productTitle || null,
-    body.thumbnailUrl || null,
-    Array.isArray(body.referenceImages) ? JSON.stringify(body.referenceImages) : null,
-    body.brief || null, body.format || null, body.characterId || null,
-    body.status, body.latestPlanRevision ?? null, body.latestRunId || null,
-    body.createdAt || now, body.updatedAt || now,
-  ).run();
+  const refImages = Array.isArray(body.referenceImages) ? JSON.stringify(body.referenceImages) : null;
+  try {
+    await stateDB(env).prepare(
+      `INSERT INTO projects (id, owner_id, product_url, product_title, thumbnail_url, reference_images_json, brief, format, character_id, voice_audio_url, status, latest_plan_revision, latest_run_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET product_url = excluded.product_url, product_title = excluded.product_title,
+         thumbnail_url = excluded.thumbnail_url, reference_images_json = excluded.reference_images_json,
+         brief = excluded.brief, format = excluded.format, character_id = excluded.character_id,
+         voice_audio_url = excluded.voice_audio_url,
+         status = excluded.status, latest_plan_revision = excluded.latest_plan_revision,
+         latest_run_id = excluded.latest_run_id, updated_at = excluded.updated_at`
+    ).bind(
+      body.id, body.ownerId, body.productUrl || null, body.productTitle || null,
+      body.thumbnailUrl || null,
+      refImages,
+      body.brief || null, body.format || null, body.characterId || null,
+      body.voiceAudioUrl || null,
+      body.status, body.latestPlanRevision ?? null, body.latestRunId || null,
+      body.createdAt || now, body.updatedAt || now,
+    ).run();
+  } catch (e) {
+    if (!isMissingColumnError(e)) throw e;
+    // Zero-downtime fallback before D1 migration 003_voice_references.sql.
+    await stateDB(env).prepare(
+      `INSERT INTO projects (id, owner_id, product_url, product_title, thumbnail_url, reference_images_json, brief, format, character_id, status, latest_plan_revision, latest_run_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET product_url = excluded.product_url, product_title = excluded.product_title,
+         thumbnail_url = excluded.thumbnail_url, reference_images_json = excluded.reference_images_json,
+         brief = excluded.brief, format = excluded.format, character_id = excluded.character_id,
+         status = excluded.status, latest_plan_revision = excluded.latest_plan_revision,
+         latest_run_id = excluded.latest_run_id, updated_at = excluded.updated_at`
+    ).bind(
+      body.id, body.ownerId, body.productUrl || null, body.productTitle || null,
+      body.thumbnailUrl || null,
+      refImages,
+      body.brief || null, body.format || null, body.characterId || null,
+      body.status, body.latestPlanRevision ?? null, body.latestRunId || null,
+      body.createdAt || now, body.updatedAt || now,
+    ).run();
+  }
   return json(201, { ok: true });
 }
 
@@ -392,6 +425,7 @@ function projectRowToJSON(r) {
     brief: r.brief || '',
     format: r.format || '',
     characterId: r.character_id || '',
+    voiceAudioUrl: r.voice_audio_url || '',
     status: r.status,
     latestPlanRevision: r.latest_plan_revision ?? 0,
     latestRunId: r.latest_run_id || '',
@@ -438,18 +472,37 @@ async function putCharacter(env, body) {
     return err(400, 'invalid_request', 'id, ownerId, name, sourceUri and status are required');
   }
   const now = nowISO();
-  await stateDB(env).prepare(
-    `INSERT INTO character_assets (id, owner_id, name, source_uri, status, version, consent_version, consent_accepted_at, created_at, updated_at, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET name = excluded.name, source_uri = excluded.source_uri,
-       status = excluded.status, version = excluded.version, consent_version = excluded.consent_version,
-       consent_accepted_at = excluded.consent_accepted_at, updated_at = excluded.updated_at,
-       deleted_at = excluded.deleted_at`
-  ).bind(
-    body.id, body.ownerId, body.name, body.sourceUri, body.status, body.version ?? 1,
-    body.consentVersion || null, body.consentAcceptedAt || null,
-    body.createdAt || now, body.updatedAt || now, body.deletedAt || null,
-  ).run();
+  try {
+    await stateDB(env).prepare(
+      `INSERT INTO character_assets (id, owner_id, name, source_uri, voice_audio_uri, status, version, consent_version, consent_accepted_at, created_at, updated_at, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name, source_uri = excluded.source_uri,
+         voice_audio_uri = excluded.voice_audio_uri,
+         status = excluded.status, version = excluded.version, consent_version = excluded.consent_version,
+         consent_accepted_at = excluded.consent_accepted_at, updated_at = excluded.updated_at,
+         deleted_at = excluded.deleted_at`
+    ).bind(
+      body.id, body.ownerId, body.name, body.sourceUri, body.voiceAudioUri || null,
+      body.status, body.version ?? 1,
+      body.consentVersion || null, body.consentAcceptedAt || null,
+      body.createdAt || now, body.updatedAt || now, body.deletedAt || null,
+    ).run();
+  } catch (e) {
+    if (!isMissingColumnError(e)) throw e;
+    // Zero-downtime fallback before D1 migration 003_voice_references.sql.
+    await stateDB(env).prepare(
+      `INSERT INTO character_assets (id, owner_id, name, source_uri, status, version, consent_version, consent_accepted_at, created_at, updated_at, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name, source_uri = excluded.source_uri,
+         status = excluded.status, version = excluded.version, consent_version = excluded.consent_version,
+         consent_accepted_at = excluded.consent_accepted_at, updated_at = excluded.updated_at,
+         deleted_at = excluded.deleted_at`
+    ).bind(
+      body.id, body.ownerId, body.name, body.sourceUri, body.status, body.version ?? 1,
+      body.consentVersion || null, body.consentAcceptedAt || null,
+      body.createdAt || now, body.updatedAt || now, body.deletedAt || null,
+    ).run();
+  }
   return json(201, { ok: true });
 }
 
@@ -459,6 +512,7 @@ function characterRowToJSON(r) {
     ownerId: r.owner_id,
     name: r.name,
     sourceUri: r.source_uri,
+    voiceAudioUri: r.voice_audio_uri || '',
     status: r.status,
     version: r.version,
     consentVersion: r.consent_version || '',
@@ -537,6 +591,88 @@ async function getPricing(env, url) {
   return json(200, { rates });
 }
 
+// ---- payment intents ----
+
+function paymentIntentRowToJSON(r) {
+  return {
+    id: r.id,
+    userId: r.user_id,
+    amount: r.amount_satang,
+    status: r.status,
+    provider: r.provider || 'omise',
+    gatewayRef: r.provider_charge_id || '',
+    sourceId: r.provider_source_id || '',
+    qrImageUrl: r.qr_image_url || '',
+    // NULL must stay null: Go's time.Time cannot unmarshal an empty string.
+    expiresAt: r.expires_at || null,
+    idempotencyKey: r.idempotency_key || '',
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+async function putPaymentIntent(env, body) {
+  if (!body || !body.id || !body.userId || !Number.isInteger(body.amount) || body.amount < 10000 || !body.status) {
+    return err(400, 'invalid_request', 'id, userId, integer amount >= 10000 and status are required');
+  }
+  const allowedStatuses = new Set(['pending', 'succeeded', 'failed', 'expired']);
+  if (!allowedStatuses.has(body.status)) {
+    return err(400, 'invalid_request', 'invalid payment intent status');
+  }
+  const now = nowISO();
+  try {
+    await stateDB(env).prepare(
+      `INSERT INTO payment_intents (id, user_id, amount_satang, status, provider, provider_charge_id, provider_source_id, qr_image_url, expires_at, idempotency_key, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET status = excluded.status,
+         provider_charge_id = excluded.provider_charge_id,
+         provider_source_id = excluded.provider_source_id,
+         qr_image_url = excluded.qr_image_url,
+         expires_at = excluded.expires_at,
+         updated_at = excluded.updated_at`
+    ).bind(
+      body.id,
+      body.userId,
+      body.amount,
+      body.status,
+      body.provider || 'omise',
+      body.gatewayRef || null,
+      body.sourceId || null,
+      body.qrImageUrl || null,
+      body.expiresAt || null,
+      body.idempotencyKey || null,
+      body.createdAt || now,
+      body.updatedAt || now,
+    ).run();
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    if (msg.includes('idx_payment_intents_idem') || msg.includes('idx_payment_intents_charge') || msg.includes('UNIQUE')) {
+      return err(409, 'duplicate_key', 'duplicate payment intent key');
+    }
+    return err(500, 'internal_error', msg);
+  }
+  return json(201, { ok: true });
+}
+
+async function getPaymentIntent(env, url) {
+  const id = (url.searchParams.get('id') || '').trim();
+  const chargeId = (url.searchParams.get('chargeId') || '').trim();
+  const key = (url.searchParams.get('key') || '').trim();
+  if (!id && !chargeId && !key) {
+    return err(400, 'invalid_request', 'id, chargeId or key is required');
+  }
+  let row;
+  if (id) {
+    row = await stateDB(env).prepare('SELECT * FROM payment_intents WHERE id = ?').bind(id).first();
+  } else if (chargeId) {
+    row = await stateDB(env).prepare('SELECT * FROM payment_intents WHERE provider_charge_id = ?').bind(chargeId).first();
+  } else {
+    row = await stateDB(env).prepare('SELECT * FROM payment_intents WHERE idempotency_key = ?').bind(key).first();
+  }
+  if (!row) return err(404, 'not_found', 'payment intent not found');
+  return json(200, paymentIntentRowToJSON(row));
+}
+
 export async function handleState(request, env) {
   const authErr = checkAuth(request, env);
   if (authErr) return err(401, 'unauthorized', authErr);
@@ -544,33 +680,39 @@ export async function handleState(request, env) {
   const path = url.pathname.replace(/^\/state/, '');
   const method = request.method;
 
-  if (method === 'GET' && path === '/wallet') return getWallet(env, url);
-  if (method === 'GET' && path === '/transactions') return transactions(env, url);
-  if (method === 'GET' && path === '/plan') return getPlan(env, url);
-  if (method === 'GET' && path === '/components') return components(env, url);
-  if (method === 'GET' && path === '/component-history') return componentHistory(env, url);
-  if (method === 'GET' && path === '/run') return getRun(env, url);
-  if (method === 'GET' && path === '/runs') return listRuns(env, url);
-  if (method === 'GET' && path === '/run/by-key') return runByKey(env, url);
-  if (method === 'GET' && path === '/project') return getProject(env, url);
-  if (method === 'GET' && path === '/projects') return listProjects(env, url);
-  if (method === 'GET' && path === '/character') return getCharacter(env, url);
-  if (method === 'GET' && path === '/characters') return listCharacters(env, url);
-  if (method === 'GET' && path === '/pricing') return getPricing(env, url);
+  try {
+    if (method === 'GET' && path === '/wallet') return await getWallet(env, url);
+    if (method === 'GET' && path === '/transactions') return await transactions(env, url);
+    if (method === 'GET' && path === '/plan') return await getPlan(env, url);
+    if (method === 'GET' && path === '/components') return await components(env, url);
+    if (method === 'GET' && path === '/component-history') return await componentHistory(env, url);
+    if (method === 'GET' && path === '/run') return await getRun(env, url);
+    if (method === 'GET' && path === '/runs') return await listRuns(env, url);
+    if (method === 'GET' && path === '/run/by-key') return await runByKey(env, url);
+    if (method === 'GET' && path === '/project') return await getProject(env, url);
+    if (method === 'GET' && path === '/projects') return await listProjects(env, url);
+    if (method === 'GET' && path === '/character') return await getCharacter(env, url);
+    if (method === 'GET' && path === '/characters') return await listCharacters(env, url);
+    if (method === 'GET' && path === '/pricing') return await getPricing(env, url);
+    if (method === 'GET' && path === '/payment-intent') return await getPaymentIntent(env, url);
 
-  if (method === 'POST') {
-    const body = await readBody(request);
-    if (body === null) return err(400, 'invalid_request', 'invalid JSON body');
-    if (path === '/wallet/topup') return mutateWallet(env, body, 'topup');
-    if (path === '/wallet/reserve') return mutateWallet(env, body, 'reserve');
-    if (path === '/wallet/capture') return capture(env, body);
-    if (path === '/wallet/release') return mutateWallet(env, body, 'release');
-    if (path === '/plan') return putPlan(env, body);
-    if (path === '/plan/approve') return approvePlan(env, body);
-    if (path === '/run') return putRun(env, body);
-    if (path === '/run/update') return putRun(env, body);
-    if (path === '/project') return putProject(env, body);
-    if (path === '/character') return putCharacter(env, body);
+    if (method === 'POST') {
+      const body = await readBody(request);
+      if (body === null) return err(400, 'invalid_request', 'invalid JSON body');
+      if (path === '/wallet/topup') return await mutateWallet(env, body, 'topup');
+      if (path === '/wallet/reserve') return await mutateWallet(env, body, 'reserve');
+      if (path === '/wallet/capture') return await capture(env, body);
+      if (path === '/wallet/release') return await mutateWallet(env, body, 'release');
+      if (path === '/plan') return await putPlan(env, body);
+      if (path === '/plan/approve') return await approvePlan(env, body);
+      if (path === '/run') return await putRun(env, body);
+      if (path === '/run/update') return await putRun(env, body);
+      if (path === '/project') return await putProject(env, body);
+      if (path === '/character') return await putCharacter(env, body);
+      if (path === '/payment-intent') return await putPaymentIntent(env, body);
+    }
+    return err(404, 'not_found', 'unknown state route');
+  } catch (e) {
+    return err(500, 'internal_error', String((e && e.message) || e));
   }
-  return err(404, 'not_found', 'unknown state route');
 }

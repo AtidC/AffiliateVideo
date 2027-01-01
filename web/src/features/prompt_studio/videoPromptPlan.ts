@@ -9,6 +9,52 @@ export interface StoryboardScene {
   r2vPrompt: string;
 }
 
+export type VideoReferencePurpose =
+  | 'demo_action'
+  | 'camera_motion'
+  | 'pacing_transition'
+  | 'lighting_style'
+  | 'other';
+
+export const VIDEO_PURPOSE_LABELS: Record<VideoReferencePurpose, string> = {
+  demo_action: 'ท่าทาง / การสาธิตสินค้า',
+  camera_motion: 'มุมกล้อง / การเคลื่อนไหวกล้อง',
+  pacing_transition: 'จังหวะการตัดต่อ / Transition',
+  lighting_style: 'โทนสี / แสง / สไตล์ภาพ',
+  other: 'อื่น ๆ (ระบุเอง)',
+};
+
+export interface VideoReferenceItem {
+  url: string;
+  startSec: number;
+  endSec: number;
+  purpose: VideoReferencePurpose;
+  note?: string;
+  timingHint?: string;
+}
+
+export function formatSecondsMMSS(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '00:00';
+  const total = Math.round(sec);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export function parseMMSS(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return 0;
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const val = Number(trimmed);
+    return Number.isFinite(val) && val >= 0 ? val : null;
+  }
+  const m = trimmed.match(/^(\d+):([0-5]?\d)(?:\.(\d+))?$/);
+  if (!m) return null;
+  const mins = Number(m[1]);
+  const secs = Number(m[2]) + (m[3] ? Number(`0.${m[3]}`) : 0);
+  return mins * 60 + secs;
+}
+
 export interface ReferenceMapping {
   code: string;
   role?: string;
@@ -47,11 +93,17 @@ export interface VideoPromptPlan {
   facts: string[];
   unknowns: string[];
   overview: string;
+  voiceDirection: string;
+  voiceAudioUrl: string;
+  secondaryVoiceAudioUrl: string;
+  voiceMode: 'character' | 'offscreen' | '';
+  videoReferences: VideoReferenceItem[];
   referenceMappings: ReferenceMapping[];
   objectInventory: string[];
   shots: PromptShot[];
   targetDurationSeconds: number;
   referenceCount: number;
+  stage: 'storyboard' | 'compiled' | '';
 }
 
 export function totalSeconds(plan: VideoPromptPlan): number {
@@ -101,6 +153,27 @@ export function parseVideoPromptPlan(
       ...(s.dialogue !== undefined ? { dialogue: String(s.dialogue) } : {}),
       ...(s.audio !== undefined ? { audio: String(s.audio) } : {}),
     }));
+  const videoReferences: VideoReferenceItem[] = ((json.videoReferences as unknown[] | undefined) ?? [])
+    .filter((v): v is Record<string, unknown> => typeof v === 'object' && v !== null)
+    .map((v) => {
+      const purposeRaw = String(v.purpose ?? 'demo_action');
+      const purpose: VideoReferencePurpose =
+        purposeRaw === 'demo_action' ||
+        purposeRaw === 'camera_motion' ||
+        purposeRaw === 'pacing_transition' ||
+        purposeRaw === 'lighting_style' ||
+        purposeRaw === 'other'
+          ? purposeRaw
+          : 'demo_action';
+      return {
+        url: String(v.url ?? ''),
+        startSec: Number(v.startSec ?? 0),
+        endSec: Number(v.endSec ?? 0),
+        purpose,
+        ...(v.note !== undefined ? { note: String(v.note) } : {}),
+        ...(v.timingHint !== undefined ? { timingHint: String(v.timingHint) } : {}),
+      };
+    });
   const targetDurationSeconds = Number(json.targetDurationSeconds ?? 0);
   return {
     projectId: String(json.projectId ?? ''),
@@ -125,6 +198,14 @@ export function parseVideoPromptPlan(
     unknowns: stringArray(product.unknowns),
     // v2.0 fields (fallback overview ← concept keeps legacy plans rendering).
     overview: String(json.overview ?? '') || String(json.concept ?? ''),
+    voiceDirection: String(json.voiceDirection ?? ''),
+    voiceAudioUrl: String(json.voiceAudioUrl ?? ''),
+    secondaryVoiceAudioUrl: String(json.secondaryVoiceAudioUrl ?? ''),
+    voiceMode:
+      json.voiceMode === 'character' || json.voiceMode === 'offscreen'
+        ? json.voiceMode
+        : '',
+    videoReferences,
     referenceMappings,
     objectInventory: stringArray(json.objectInventory),
     shots,
@@ -133,6 +214,10 @@ export function parseVideoPromptPlan(
         ? targetDurationSeconds
         : 0,
     referenceCount: Number(json.referenceCount ?? 0),
+    stage:
+      json.stage === 'storyboard' || json.stage === 'compiled'
+        ? json.stage
+        : '',
   };
 }
 
@@ -157,9 +242,15 @@ export const emptyVideoPromptPlan: VideoPromptPlan = {
   facts: [],
   unknowns: [],
   overview: '',
+  voiceDirection: '',
+  voiceAudioUrl: '',
+  secondaryVoiceAudioUrl: '',
+  voiceMode: '',
+  videoReferences: [],
   referenceMappings: [],
   objectInventory: [],
   shots: [],
   targetDurationSeconds: 0,
   referenceCount: 0,
+  stage: '',
 };

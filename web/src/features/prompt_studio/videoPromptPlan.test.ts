@@ -130,4 +130,11 @@ describe('parseVideoPromptPlan v2.0', () => {
     const plan = parseVideoPromptPlan({ targetDurationSeconds: 120 });
     expect(plan.targetDurationSeconds).toBe(0);
   });
+
+  it('parses stage for 2-stage pipeline', () => {
+    expect(parseVideoPromptPlan({ stage: 'storyboard' }).stage).toBe('storyboard');
+    expect(parseVideoPromptPlan({ stage: 'compiled' }).stage).toBe('compiled');
+    expect(parseVideoPromptPlan({ stage: 'unknown' }).stage).toBe('');
+    expect(parseVideoPromptPlan({}).stage).toBe('');
+  });
 });

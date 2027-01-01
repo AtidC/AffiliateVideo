@@ -1,6 +1,9 @@
 import { useRef } from 'react';
 import { Button, Icon } from '../../../shared/ui';
-import type { ParsedRefMapping } from '../parser/happyWanPromptParser';
+import {
+  MAX_PRODUCT_IMAGES,
+  type ParsedRefMapping,
+} from '../parser/happyWanPromptParser';
 
 interface ReferenceMappingBarProps {
   referenceImages: string[];
@@ -118,7 +121,7 @@ export function ReferenceMappingBar({
             + เพิ่มรูปสินค้า
           </Button>
           <span className="muted small tabular-nums">
-            รูปสินค้า {resolvedProductCount} / 49 รูป
+            รูปสินค้า {resolvedProductCount} / {MAX_PRODUCT_IMAGES} รูป
           </span>
         </div>
       )}

@@ -18,6 +18,7 @@ function fakeDB() {
     projects: [],
     character_assets: [],
     pricing_rates: [],
+    payment_intents: [],
   };
   let txSeq = 0;
 
@@ -46,6 +47,15 @@ function fakeDB() {
         }
         if (sql.includes('FROM character_assets WHERE id = ?')) {
           return tables.character_assets.find((r) => r.id === bound[0]) ?? null;
+        }
+        if (sql.includes('FROM payment_intents WHERE id = ?')) {
+          return tables.payment_intents.find((r) => r.id === bound[0]) ?? null;
+        }
+        if (sql.includes('FROM payment_intents WHERE provider_charge_id = ?')) {
+          return tables.payment_intents.find((r) => r.provider_charge_id === bound[0]) ?? null;
+        }
+        if (sql.includes('FROM payment_intents WHERE idempotency_key = ?')) {
+          return tables.payment_intents.find((r) => r.idempotency_key === bound[0]) ?? null;
         }
         if (sql.includes('FROM creative_plans WHERE project_id = ? AND revision = ?')) {
           return tables.creative_plans.find((r) => r.project_id === bound[0] && r.revision === bound[1]) ?? null;
@@ -202,21 +212,65 @@ function fakeDB() {
         return { success: true };
       }
       if (sql.includes('INSERT INTO projects')) {
-        upsert('projects', ['id'], {
-          id: bound[0], owner_id: bound[1], product_url: bound[2], product_title: bound[3],
-          thumbnail_url: bound[4], reference_images_json: bound[5], brief: bound[6],
-          format: bound[7], character_id: bound[8], status: bound[9],
-          latest_plan_revision: bound[10], latest_run_id: bound[11],
-          created_at: bound[12], updated_at: bound[13],
-        });
+        if (sql.includes('voice_audio_url')) {
+          upsert('projects', ['id'], {
+            id: bound[0], owner_id: bound[1], product_url: bound[2], product_title: bound[3],
+            thumbnail_url: bound[4], reference_images_json: bound[5], brief: bound[6],
+            format: bound[7], character_id: bound[8], voice_audio_url: bound[9], status: bound[10],
+            latest_plan_revision: bound[11], latest_run_id: bound[12],
+            created_at: bound[13], updated_at: bound[14],
+          });
+        } else {
+          upsert('projects', ['id'], {
+            id: bound[0], owner_id: bound[1], product_url: bound[2], product_title: bound[3],
+            thumbnail_url: bound[4], reference_images_json: bound[5], brief: bound[6],
+            format: bound[7], character_id: bound[8], status: bound[9],
+            latest_plan_revision: bound[10], latest_run_id: bound[11],
+            created_at: bound[12], updated_at: bound[13],
+          });
+        }
         return { success: true };
       }
       if (sql.includes('INSERT INTO character_assets')) {
-        upsert('character_assets', ['id'], {
-          id: bound[0], owner_id: bound[1], name: bound[2], source_uri: bound[3],
-          status: bound[4], version: bound[5], consent_version: bound[6],
-          consent_accepted_at: bound[7], created_at: bound[8], updated_at: bound[9],
-          deleted_at: bound[10],
+        if (sql.includes('voice_audio_uri')) {
+          upsert('character_assets', ['id'], {
+            id: bound[0], owner_id: bound[1], name: bound[2], source_uri: bound[3],
+            voice_audio_uri: bound[4],
+            status: bound[5], version: bound[6], consent_version: bound[7],
+            consent_accepted_at: bound[8], created_at: bound[9], updated_at: bound[10],
+            deleted_at: bound[11],
+          });
+        } else {
+          upsert('character_assets', ['id'], {
+            id: bound[0], owner_id: bound[1], name: bound[2], source_uri: bound[3],
+            status: bound[4], version: bound[5], consent_version: bound[6],
+            consent_accepted_at: bound[7], created_at: bound[8], updated_at: bound[9],
+            deleted_at: bound[10],
+          });
+        }
+        return { success: true };
+      }
+      if (sql.includes('INSERT INTO payment_intents')) {
+        const id = bound[0];
+        const chargeId = bound[5];
+        const idemKey = bound[9];
+        const dupCharge = chargeId && tables.payment_intents.find((r) => r.id !== id && r.provider_charge_id === chargeId);
+        if (dupCharge) throw new Error('UNIQUE constraint failed: payment_intents.provider_charge_id (idx_payment_intents_charge)');
+        const dupIdem = idemKey && tables.payment_intents.find((r) => r.id !== id && r.idempotency_key === idemKey);
+        if (dupIdem) throw new Error('UNIQUE constraint failed: payment_intents.idempotency_key (idx_payment_intents_idem)');
+        upsert('payment_intents', ['id'], {
+          id,
+          user_id: bound[1],
+          amount_satang: bound[2],
+          status: bound[3],
+          provider: bound[4],
+          provider_charge_id: chargeId,
+          provider_source_id: bound[6],
+          qr_image_url: bound[7],
+          expires_at: bound[8],
+          idempotency_key: idemKey,
+          created_at: bound[10],
+          updated_at: bound[11],
         });
         return { success: true };
       }
@@ -713,10 +767,23 @@ test('provider-config returns new LLM tuning vars and enforces token', async () 
     STATE_TOKEN: 'test-token',
     LLM_API_KEY: 'sk-secret',
     LLM_MODEL: 'deepseek-ai/deepseek-v4.1-flash-1214',
+    LLM_SOCIAL_MODEL: 'google/gemini-2.5-flash',
+    LLM_SOCIAL_API_KEY: 'sk-social',
+    LLM_SOCIAL_BASE_URL: 'https://openrouter.ai/api/v1',
+    LLM_SOCIAL_TEMPERATURE: '0.8',
+    LLM_CREATIVE_REASONING_EFFORT: 'none',
+    LLM_CREATIVE_MAX_THINKING_TOKENS: '0',
+    OPENROUTER_API_KEY: 'sk-or-test',
+    LLM_CREATIVE_API_KEY: 'sk-creative',
+    LLM_CREATIVE_BASE_URL: 'https://openrouter.ai/api/v1',
+    LLM_SOCIAL_REASONING_EFFORT: 'low',
+    LLM_STORY_REASONING_EFFORT: 'low',
     LLM_STREAM: 'true',
-    LLM_MAX_THINKING_TOKENS: '2048',
+    LLM_MAX_THINKING_TOKENS: '1024',
     LLM_TIMEOUT_SECONDS: '180',
     LLM_IDLE_TIMEOUT_SECONDS: '45',
+    HF_IMAGE_MODEL: 'meta/muse-image-2.0/edit',
+    HF_IMAGE_RESOLUTION: '2k',
   };
   const req = () => new Request('https://worker.test/provider-config', {
     headers: { 'X-State-Token': 'test-token' },
@@ -726,10 +793,24 @@ test('provider-config returns new LLM tuning vars and enforces token', async () 
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.llm.model, 'deepseek-ai/deepseek-v4.1-flash-1214');
+  assert.equal(body.llm.socialModel, 'google/gemini-2.5-flash');
+  assert.equal(body.llm.socialApiKey, 'sk-social');
+  assert.equal(body.llm.socialBaseUrl, 'https://openrouter.ai/api/v1');
+  assert.equal(body.llm.socialTemperature, '0.8');
+  assert.equal(body.llm.creativeReasoningEffort, 'none');
+  assert.equal(body.llm.creativeMaxThinkingTokens, '0');
+  assert.equal(body.llm.openrouterApiKey, 'sk-or-test');
+  assert.equal(body.llm.creativeApiKey, 'sk-creative');
+  assert.equal(body.llm.creativeBaseUrl, 'https://openrouter.ai/api/v1');
+  assert.equal(body.llm.socialReasoningEffort, 'low');
+  assert.equal(body.llm.storyReasoningEffort, 'low');
+  assert.equal(body.llm.polisherModel, undefined);
   assert.equal(body.llm.stream, 'true');
-  assert.equal(body.llm.maxThinkingTokens, '2048');
+  assert.equal(body.llm.maxThinkingTokens, '1024');
   assert.equal(body.llm.timeoutSeconds, '180');
   assert.equal(body.llm.idleTimeoutSeconds, '45');
+  assert.equal(body.higgsfield.imageModel, 'meta/muse-image-2.0/edit');
+  assert.equal(body.higgsfield.imageResolution, '2k');
 
   // Invalid or missing token must be rejected.
   const bad = await handleProviderConfig(
@@ -809,4 +890,197 @@ test('getPricing returns active rates filtered by provider and model', async () 
   assert.equal(r480.costUsdMicrosSec, 50000);
   assert.equal(r720.userPriceSatangSec, 400);
   assert.equal(r720.costUsdMicrosSec, 100000);
+});
+
+test('payment_intents upsert, lookups, and uniqueness enforcement', async () => {
+  const db = fakeDB();
+  const env = stateEnv(db);
+
+  const createRes = await handleState(post('/payment-intent', {
+    id: 'pay-1',
+    userId: 'u1',
+    amount: 10000,
+    status: 'pending',
+    provider: 'omise',
+    gatewayRef: 'chrg_test_1',
+    sourceId: 'src_test_1',
+    qrImageUrl: 'https://api.omise.co/charges/chrg_test_1/documents/qr',
+    expiresAt: '2026-12-27T12:00:00Z',
+    idempotencyKey: 'idem-pay-1',
+  }), env);
+  assert.equal(createRes.status, 201);
+
+  for (const qs of ['id=pay-1', 'chargeId=chrg_test_1', 'key=idem-pay-1']) {
+    const getRes = await handleState(
+      new Request('https://worker.test/state/payment-intent?' + qs, {
+        headers: { 'X-State-Token': 'test-token' },
+      }),
+      env,
+    );
+    assert.equal(getRes.status, 200);
+    const body = await getRes.json();
+    assert.equal(body.id, 'pay-1');
+    assert.equal(body.amount, 10000);
+    assert.equal(body.status, 'pending');
+    assert.equal(body.gatewayRef, 'chrg_test_1');
+    assert.equal(body.expiresAt, '2026-12-27T12:00:00Z');
+  }
+
+  // Status update via upsert
+  const updRes = await handleState(post('/payment-intent', {
+    id: 'pay-1',
+    userId: 'u1',
+    amount: 10000,
+    status: 'succeeded',
+    provider: 'omise',
+    gatewayRef: 'chrg_test_1',
+    sourceId: 'src_test_1',
+    qrImageUrl: 'https://api.omise.co/charges/chrg_test_1/documents/qr',
+    expiresAt: '2026-12-27T12:00:00Z',
+    idempotencyKey: 'idem-pay-1',
+  }), env);
+  assert.equal(updRes.status, 201);
+
+  const afterRes = await handleState(
+    new Request('https://worker.test/state/payment-intent?id=pay-1', {
+      headers: { 'X-State-Token': 'test-token' },
+    }),
+    env,
+  );
+  assert.equal((await afterRes.json()).status, 'succeeded');
+
+  // Duplicate idempotency key with different id returns 409
+  const dupRes = await handleState(post('/payment-intent', {
+    id: 'pay-2',
+    userId: 'u1',
+    amount: 10000,
+    status: 'pending',
+    idempotencyKey: 'idem-pay-1',
+  }), env);
+  assert.equal(dupRes.status, 409);
+
+  // Missing amount or below minimum returns 400
+  const lowRes = await handleState(post('/payment-intent', {
+    id: 'pay-low',
+    userId: 'u1',
+    amount: 5000,
+    status: 'pending',
+  }), env);
+  assert.equal(lowRes.status, 400);
+});
+
+test('provider-config exposes firebase and omise fields', async () => {
+  const env = {
+    STATE_TOKEN: 'test-token',
+    FIREBASE_PROJECT_ID: 'my-fb-proj',
+    OMISE_SECRET_KEY: 'skey_test_123',
+    OMISE_WEBHOOK_SECRET: 'whsec_test_456',
+  };
+  const res = await handleProviderConfig(
+    new Request('https://worker.test/provider-config', {
+      headers: { 'X-State-Token': 'test-token' },
+    }),
+    env,
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.firebase.projectId, 'my-fb-proj');
+  assert.equal(body.omise.secretKey, 'skey_test_123');
+  assert.equal(body.omise.webhookSecret, 'whsec_test_456');
+});
+
+test('voiceAudioUri on character and voiceAudioUrl on project round-trip', async () => {
+  const db = fakeDB();
+  const env = stateEnv(db);
+
+  await handleState(post('/character', {
+    id: 'char-voice', ownerId: 'u1', name: 'Voice Host', sourceUri: 'https://img/face.jpg',
+    voiceAudioUri: 'https://cdn/voice.wav', status: 'active', version: 1,
+    consentVersion: 'v1', consentAcceptedAt: '2026-12-28T00:00:00Z',
+    createdAt: '2026-12-28T00:00:00Z', updatedAt: '2026-12-28T00:00:00Z', deletedAt: null,
+  }), env);
+  const cRes = await handleState(
+    new Request('https://worker.test/state/character?id=char-voice', {
+      headers: { 'X-State-Token': 'test-token' },
+    }),
+    env,
+  );
+  assert.equal(cRes.status, 200);
+  const cBody = await cRes.json();
+  assert.equal(cBody.voiceAudioUri, 'https://cdn/voice.wav');
+
+  await handleState(post('/project', {
+    id: 'proj-voice', ownerId: 'u1', productTitle: 'Serum', status: 'draft',
+    voiceAudioUrl: 'https://cdn/narrator.wav',
+    createdAt: '2026-12-28T00:00:00Z', updatedAt: '2026-12-28T00:00:00Z',
+  }), env);
+  const pRes = await handleState(
+    new Request('https://worker.test/state/project?id=proj-voice', {
+      headers: { 'X-State-Token': 'test-token' },
+    }),
+    env,
+  );
+  assert.equal(pRes.status, 200);
+  const pBody = await pRes.json();
+  assert.equal(pBody.voiceAudioUrl, 'https://cdn/narrator.wav');
+});
+
+test('putProject and putCharacter fall back on SQLite "has no column named" error', async () => {
+  const db = fakeDB();
+  const basePrepare = db.prepare.bind(db);
+  db.prepare = (sql) => {
+    const stmt = basePrepare(sql);
+    if (sql.includes('INSERT INTO projects') && sql.includes('voice_audio_url')) {
+      return {
+        bind() { return this; },
+        async run() {
+          throw new Error('D1_ERROR: table projects has no column named voice_audio_url: SQLITE_ERROR');
+        },
+      };
+    }
+    if (sql.includes('INSERT INTO character_assets') && sql.includes('voice_audio_uri')) {
+      return {
+        bind() { return this; },
+        async run() {
+          throw new Error('D1_ERROR: table character_assets has no column named voice_audio_uri: SQLITE_ERROR');
+        },
+      };
+    }
+    return stmt;
+  };
+  const env = stateEnv(db);
+
+  const pRes = await handleState(post('/project', {
+    id: 'proj-legacy', ownerId: 'u1', productTitle: 'Skirt', status: 'draft',
+    voiceAudioUrl: 'https://cdn/narrator.wav',
+    createdAt: '2026-12-31T00:00:00Z', updatedAt: '2026-12-31T00:00:00Z',
+  }), env);
+  assert.equal(pRes.status, 201);
+
+  const cRes = await handleState(post('/character', {
+    id: 'char-legacy', ownerId: 'u1', name: 'Host', sourceUri: 'https://img/face.jpg',
+    voiceAudioUri: 'https://cdn/voice.wav', status: 'active', version: 1,
+    consentVersion: 'v1', consentAcceptedAt: '2026-12-31T00:00:00Z',
+    createdAt: '2026-12-31T00:00:00Z', updatedAt: '2026-12-31T00:00:00Z', deletedAt: null,
+  }), env);
+  assert.equal(cRes.status, 201);
+});
+
+test('handleState returns 500 JSON on unexpected D1 error instead of throwing', async () => {
+  const db = fakeDB();
+  db.prepare = () => ({
+    bind() { return this; },
+    async run() {
+      throw new Error('D1_ERROR: database temporarily locked');
+    },
+  });
+  const env = stateEnv(db);
+
+  const res = await handleState(post('/project', {
+    id: 'proj-err', ownerId: 'u1', productTitle: 'Skirt', status: 'draft',
+  }), env);
+  assert.equal(res.status, 500);
+  const body = await res.json();
+  assert.equal(body.error.code, 'internal_error');
+  assert.match(body.error.message, /database temporarily locked/);
 });

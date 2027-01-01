@@ -1,4 +1,4 @@
-.PHONY: test test-backend test-web test-worker test-app lint lint-backend lint-web lint-app dev-backend backend-log-tail backend-log-grep evidence-log evidence-log-grep dev-web web-build web-serve csv-peek csv-count csv-cols csv-search
+.PHONY: test test-backend test-web test-web-v2 test-worker test-app lint lint-backend lint-web lint-web-v2 lint-app dev-backend backend-log-tail backend-log-grep evidence-log evidence-log-grep dev-web dev-web-v2 web-build web-v2-build web-serve csv-peek csv-count csv-cols csv-search
 
 # Shopee product feed CSV to inspect
 CSV_FILE ?= data/shopee/1006_200101_Product Feed All Global Category_20261218T060217_1.csv
@@ -40,6 +40,9 @@ test-backend:
 test-web:
 	cd web && npm test
 
+test-web-v2:
+	cd web-v2 && npm test 
+
 test-worker:
 	node --test worker/test/*.test.mjs
 
@@ -54,11 +57,28 @@ lint-backend:
 lint-web:
 	cd web && npm run typecheck
 
+lint-web-v2:
+	cd web-v2 && npm run typecheck
+
 lint-app:
 	cd app && flutter analyze
 
+API_PORT ?= 8080
+WEB_PORT ?= 8081
+WEB_V2_PORT ?= 8082
+LAN_HOST ?= $(shell ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)
+API_BASE_URL ?= http://localhost:$(API_PORT)
+DEV_API_BASE_URL ?= $(if $(filter-out file default,$(origin API_BASE_URL)),$(API_BASE_URL),$(if $(LAN_HOST),http://$(LAN_HOST):$(API_PORT),$(API_BASE_URL)))
+
 dev-backend:
-	cd backend && { set -a; [ -f ../.env ] && . ../.env; set +a; } && LOG_FILE="$(BACKEND_LOG_FILE)" CGO_ENABLED=0 go run ./cmd/api | jq '.'
+	cd backend && { set -a; [ -f ../.env ] && . ../.env; set +a; } && \
+	if [ -n "$(LAN_HOST)" ]; then \
+		lan_origins="http://$(LAN_HOST):$(WEB_PORT),http://$(LAN_HOST):$(WEB_V2_PORT)"; \
+		CORS_ALLOWED_ORIGINS="$${CORS_ALLOWED_ORIGINS:+$${CORS_ALLOWED_ORIGINS},}$${lan_origins}"; \
+		export CORS_ALLOWED_ORIGINS; \
+		echo "[dev-backend] LAN CORS allowed: $${lan_origins}" >&2; \
+	fi && \
+	LOG_FILE="$(BACKEND_LOG_FILE)" CGO_ENABLED=0 go run ./cmd/api | jq '.'
 
 backend-log-tail:
 	@tail -f "$(BACKEND_LOG_FILE)"
@@ -92,16 +112,15 @@ evidence-log-grep:
 # process. If Brave is already running, it opens a tab in the existing
 # session and the extension must be loaded once via chrome://extensions.
 # Override with: make dev-web BRAVE_APP="Brave Browser" EXTENSION_DIR=/path
-WEB_PORT ?= 8081
-API_BASE_URL ?= http://localhost:8080
 BRAVE_APP ?= Brave Browser
 EXTENSION_DIR ?= $(CURDIR)/extension
 dev-web:
-	cd web; VITE_API_BASE_URL=$(API_BASE_URL) npm run dev -- --port $(WEB_PORT) & \
+	cd web; VITE_API_BASE_URL=$(DEV_API_BASE_URL) npm run dev -- --port $(WEB_PORT) --host & \
 	pid=$$!; \
 	trap 'kill "$$pid" 2>/dev/null || true' EXIT INT TERM; \
 	curl --retry 30 --retry-delay 1 --retry-connrefused --silent --fail \
 		http://localhost:$(WEB_PORT) >/dev/null || true; \
+	[ -n "$(LAN_HOST)" ] && echo "[dev-web] Mobile URL: http://$(LAN_HOST):$(WEB_PORT) (API: $(DEV_API_BASE_URL))"; \
 	open -a "$(BRAVE_APP)" "http://localhost:$(WEB_PORT)" \
 		--args --load-extension="$(EXTENSION_DIR)"; \
 	wait "$$pid"
@@ -113,5 +132,20 @@ web-build:
 # Serve the release build. Open http://localhost:8081 in Brave.
 web-serve: web-build
 	cd web && python3 -m http.server $(WEB_PORT) --directory dist
+
+# Mobile-First Editor v2 (independent copy running on port 8082)
+dev-web-v2:
+	cd web-v2; VITE_API_BASE_URL=$(DEV_API_BASE_URL) npm run dev -- --port $(WEB_V2_PORT) --host & \
+	pid=$$!; \
+	trap 'kill "$$pid" 2>/dev/null || true' EXIT INT TERM; \
+	curl --retry 30 --retry-delay 1 --retry-connrefused --silent --fail \
+		http://localhost:$(WEB_V2_PORT) >/dev/null || true; \
+	[ -n "$(LAN_HOST)" ] && echo "[dev-web-v2] Mobile URL: http://$(LAN_HOST):$(WEB_V2_PORT) (API: $(DEV_API_BASE_URL))"; \
+	open -a "$(BRAVE_APP)" "http://localhost:$(WEB_V2_PORT)" \
+		--args --load-extension="$(EXTENSION_DIR)"; \
+	wait "$$pid"
+
+web-v2-build:
+	cd web-v2 && VITE_API_BASE_URL=$(API_BASE_URL) npm run build
 
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -20,11 +21,24 @@ var (
 
 // CreateInput is the payload for creating a character asset.
 type CreateInput struct {
-	Name             string
-	SourceURI        string
-	ConsentAccepted  bool
-	ConsentVersion   string
+	Name              string
+	SourceURI         string
+	VoiceAudioURI     string
+	ConsentAccepted   bool
+	ConsentVersion    string
 	ConsentAcceptedAt time.Time
+}
+
+func validateVoiceAudioURI(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	uri, err := url.Parse(trimmed)
+	if err != nil || uri.Scheme != "https" || uri.Hostname() == "" {
+		return fmt.Errorf("%w: voiceAudioUri must be an https URL", ErrInvalidInput)
+	}
+	return nil
 }
 
 // Service owns the character-only asset library. All reads and writes go
@@ -58,6 +72,9 @@ func (s *Service) Create(ctx context.Context, ownerID string, input CreateInput)
 	if strings.TrimSpace(input.SourceURI) == "" {
 		return domain.CharacterAsset{}, fmt.Errorf("%w: sourceUri is required", ErrInvalidInput)
 	}
+	if err := validateVoiceAudioURI(input.VoiceAudioURI); err != nil {
+		return domain.CharacterAsset{}, err
+	}
 	now := s.now().UTC()
 	s.mu.Lock()
 	s.seq++
@@ -68,6 +85,7 @@ func (s *Service) Create(ctx context.Context, ownerID string, input CreateInput)
 		OwnerID:           ownerID,
 		Name:              input.Name,
 		SourceURI:         input.SourceURI,
+		VoiceAudioURI:     strings.TrimSpace(input.VoiceAudioURI),
 		Status:            "active",
 		Version:           1,
 		ConsentVersion:    input.ConsentVersion,
@@ -105,14 +123,33 @@ func (s *Service) ListByOwner(ctx context.Context, ownerID string) ([]domain.Cha
 
 // Rename updates the character name and bumps the version.
 func (s *Service) Rename(ctx context.Context, ownerID, id, name string) (domain.CharacterAsset, error) {
-	if strings.TrimSpace(name) == "" {
+	return s.Update(ctx, ownerID, id, &name, nil)
+}
+
+// Update patches the character name and/or optional voiceAudioUri (pointer to
+// "" clears the voice reference) and bumps the version.
+func (s *Service) Update(ctx context.Context, ownerID, id string, name *string, voiceAudioURI *string) (domain.CharacterAsset, error) {
+	if name == nil && voiceAudioURI == nil {
+		return domain.CharacterAsset{}, fmt.Errorf("%w: no fields to update", ErrInvalidInput)
+	}
+	if name != nil && strings.TrimSpace(*name) == "" {
 		return domain.CharacterAsset{}, fmt.Errorf("%w: name is required", ErrInvalidInput)
+	}
+	if voiceAudioURI != nil {
+		if err := validateVoiceAudioURI(*voiceAudioURI); err != nil {
+			return domain.CharacterAsset{}, err
+		}
 	}
 	c, err := s.Get(ctx, ownerID, id)
 	if err != nil {
 		return domain.CharacterAsset{}, err
 	}
-	c.Name = name
+	if name != nil {
+		c.Name = strings.TrimSpace(*name)
+	}
+	if voiceAudioURI != nil {
+		c.VoiceAudioURI = strings.TrimSpace(*voiceAudioURI)
+	}
 	c.Version++
 	c.UpdatedAt = s.now().UTC()
 	if err := s.store.Save(ctx, c); err != nil {

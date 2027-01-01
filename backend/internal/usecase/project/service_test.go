@@ -242,16 +242,16 @@ func TestUpdateReferencesValidatesQuotaAndOwnership(t *testing.T) {
 		t.Fatalf("updated = %+v", updated)
 	}
 
-	// Rejects empty list, >49 items, non-https URL, and wrong owner.
+	// Rejects empty list, >10 items, non-https URL, and wrong owner.
 	if _, err := s.UpdateReferences(context.Background(), "u1", p.ID, nil); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("empty err = %v, want ErrInvalidInput", err)
 	}
-	tooMany := make([]string, 50)
+	tooMany := make([]string, 11)
 	for i := range tooMany {
 		tooMany[i] = "https://img/x.jpg"
 	}
 	if _, err := s.UpdateReferences(context.Background(), "u1", p.ID, tooMany); !errors.Is(err, ErrInvalidInput) {
-		t.Fatalf("50 images err = %v, want ErrInvalidInput", err)
+		t.Fatalf("11 images err = %v, want ErrInvalidInput", err)
 	}
 	if _, err := s.UpdateReferences(context.Background(), "u1", p.ID, []string{"http://insecure/1.jpg"}); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("http url err = %v, want ErrInvalidInput", err)

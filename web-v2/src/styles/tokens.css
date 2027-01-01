@@ -1,0 +1,77 @@
+/* Dark Android Video Editor design tokens (approved UX/UI redesign). */
+
+html {
+  font-size: clamp(14px, 13.5px + 0.2vw, 18px);
+  color-scheme: dark;
+}
+
+:root {
+  /* Typography scale */
+  --text-2xs: 0.75rem;
+  --text-xs: 0.82rem;
+  --text-sm: 0.9rem;
+  --text-base: 0.96rem;
+  --text-md: 1.06rem;
+  --text-lg: 1.2rem;
+  --text-xl: 1.38rem;
+
+  /* Dark Android Editor palette */
+  --color-bg: #0F0F10;
+  --color-surface: #1C1C1E;
+  --color-surface-subtle: #26262A;
+  --color-primary: #FFC400;
+  --color-primary-hover: #E6B000;
+  --color-primary-soft: rgba(255, 196, 0, 0.14);
+  --color-primary-fg: #151200;
+  --color-text: #F5F5F7;
+  --color-text-secondary: #9898A0;
+  --color-border: rgba(255, 255, 255, 0.10);
+  --color-success: #34C759;
+  --color-warning: #FFB020;
+  --color-warning-soft: rgba(255, 176, 32, 0.14);
+  --color-danger: #FF4D4F;
+  --color-danger-soft: rgba(255, 77, 79, 0.15);
+
+  /* Editor track colors */
+  --color-voice: #2F80ED;
+  --color-music: #9B51E0;
+
+  /* Spacing scale (4px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+
+  /* Elevation */
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.36);
+  --shadow-sheet: 0 14px 40px rgba(0, 0, 0, 0.65);
+
+  /* Layout */
+  --sidebar-w: 15rem;
+  --bottom-nav-h: 4.1rem;
+  --touch-min: 2.65rem;
+
+  /* Legacy aliases */
+  --primary: var(--color-primary);
+  --primary-soft: var(--color-primary-soft);
+  --background: var(--color-bg);
+  --surface: var(--color-surface);
+  --text: var(--color-text);
+  --muted: var(--color-text-secondary);
+  --border: var(--color-border);
+  --warning: var(--color-warning);
+  --danger: var(--color-danger);
+  --shadow: var(--shadow-card);
+  --radius: var(--radius-lg);
+}

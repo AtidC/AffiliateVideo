@@ -7,6 +7,7 @@ import { getProject } from '../projects/projectsRepository';
 import {
   getRun,
   listProjectRuns,
+  updateRunNote,
   type GenerationRunView,
 } from '../generation/generationRepository';
 import {
@@ -95,6 +96,10 @@ export function VideoResultScreen() {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [activeOutput, setActiveOutput] = useState(0);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+  const [noteError, setNoteError] = useState<string | null>(null);
+  const [noteSaved, setNoteSaved] = useState(false);
 
   const run = useMemo(() => {
     if (runs.length === 0) return null;
@@ -113,6 +118,33 @@ export function VideoResultScreen() {
   useEffect(() => {
     setActiveOutput(0);
   }, [run?.id]);
+
+  useEffect(() => {
+    setNoteDraft(run?.userNote ?? '');
+    setNoteError(null);
+    setNoteSaved(false);
+  }, [run?.id, run?.userNote]);
+
+  async function handleSaveNote() {
+    if (!run || savingNote) return;
+    setSavingNote(true);
+    setNoteError(null);
+    setNoteSaved(false);
+    try {
+      const updated = await updateRunNote(run.id, noteDraft);
+      setRuns((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      setNoteDraft(updated.userNote);
+      setNoteSaved(true);
+    } catch (error) {
+      setNoteError(
+        error instanceof ApiException ? error.message : 'บันทึกโน้ตไม่สำเร็จ',
+      );
+    } finally {
+      setSavingNote(false);
+    }
+  }
 
   const loadRuns = useCallback(
     async (signal?: AbortSignal) => {
@@ -193,6 +225,9 @@ export function VideoResultScreen() {
   const promptPath = projectId
     ? `/projects/${encodeURIComponent(projectId)}/prompt`
     : '/create';
+  const promptState = projectId
+    ? { from: `/projects/${encodeURIComponent(projectId)}/result` }
+    : undefined;
 
   if (loading && !run) {
     return (
@@ -217,8 +252,8 @@ export function VideoResultScreen() {
             description="เริ่มจากการสร้างวิดีโอใหม่ หรือเปิดดูจากรายการโปรเจกต์ของคุณ"
             action={
               <div className="row">
-                <Button variant="outline" onClick={() => navigate('/projects')}>
-                  ไปที่โปรเจกต์
+                <Button variant="outline" onClick={() => navigate('/videos')}>
+                  ไปที่วิดีโอของฉัน
                 </Button>
                 <Button variant="primary" onClick={() => navigate('/create')}>
                   สร้างวิดีโอใหม่
@@ -233,24 +268,33 @@ export function VideoResultScreen() {
 
   const receipt = computeReceiptSatang(run);
   const currentOutput = outputs[activeOutput] ?? outputs[0];
+  const activeRunIdx = runs.findIndex((r) => r.id === run.id);
+  const activeTakeNumber = activeRunIdx >= 0 ? runs.length - activeRunIdx : 1;
+  const genCostSatang =
+    receipt.actualSatang > 0 ? receipt.actualSatang : receipt.estimateSatang;
+  const noteDirty = noteDraft.trim() !== (run.userNote ?? '').trim();
+  const resolutionLabel = run.resolution
+    ? `${run.resolution}${run.aspectRatio ? ` · ${run.aspectRatio}` : ''}`
+    : run.aspectRatio || '—';
 
   return (
     <>
       <div className="app-content">
-        {runs.length > 1 && (
+        {runs.length > 0 && (
           <section
             className="result-versions"
             aria-label="ประวัติวิดีโอในโปรเจกต์นี้"
           >
             <div className="result-versions__title">
-              ประวัติวิดีโอในโปรเจกต์นี้ ({runs.length} เวอร์ชัน)
+              ประวัติวิดีโอในโปรเจกต์นี้ ({runs.length} Take)
             </div>
             <div className="result-versions__list">
               {runs.map((item, idx) => {
-                const versionNum = runs.length - idx;
+                const takeNum = runs.length - idx;
                 const badge = runBadgeInfo(item);
                 const active = item.id === run.id;
                 const dateLabel = formatRunDate(item.createdAt);
+                const hasNote = (item.userNote ?? '').trim().length > 0;
                 return (
                   <button
                     key={item.id}
@@ -260,12 +304,13 @@ export function VideoResultScreen() {
                     onClick={() => setSelectedRunId(item.id)}
                   >
                     <span className="result-version-pill__head">
-                      <span>เวอร์ชัน {versionNum}</span>
+                      <span>Take {takeNum}</span>
                       <Badge tone={badge.tone}>{badge.label}</Badge>
                     </span>
                     <span className="result-version-pill__meta tabular-nums">
                       {item.planRevision ? `Prompt Rev ${item.planRevision}` : item.id}
                       {dateLabel ? ` · ${dateLabel}` : ''}
+                      {hasNote ? ' · มีโน้ต' : ''}
                     </span>
                   </button>
                 );
@@ -334,7 +379,7 @@ export function VideoResultScreen() {
                     : 'ลองกลับไปปรับ Prompt หรือรูปอ้างอิงแล้วสร้างวิดีโอใหม่อีกครั้ง'
                 }
                 action={
-                  <Button variant="primary" onClick={() => navigate(promptPath)}>
+                  <Button variant="primary" onClick={() => navigate(promptPath, { state: promptState })}>
                     ปรับ Prompt / รูป แล้วสร้างใหม่
                   </Button>
                 }
@@ -342,12 +387,12 @@ export function VideoResultScreen() {
             )}
           </div>
 
-          <div className="card">
-            <strong>ใบเสร็จการใช้งาน</strong>
+          <div className="card result-summary-card">
+            <strong>ข้อมูล Take {activeTakeNumber}</strong>
             <div style={{ marginTop: 8 }}>
               <div className="result-receipt-row">
-                <span>รหัสงาน</span>
-                <strong className="small">{receipt.runId}</strong>
+                <span>Take ID</span>
+                <strong className="small tabular-nums">{receipt.runId}</strong>
               </div>
               {run.planRevision !== undefined && (
                 <div className="result-receipt-row">
@@ -356,18 +401,152 @@ export function VideoResultScreen() {
                 </div>
               )}
               <div className="result-receipt-row">
-                <span>ประมาณการเดิม</span>
-                <strong>{formatSatang(receipt.estimateSatang)}</strong>
+                <span>ความละเอียด</span>
+                <strong>{resolutionLabel}</strong>
               </div>
               <div className="result-receipt-row">
-                <span>ค่าใช้จ่ายจริง</span>
-                <strong>{formatSatang(receipt.actualSatang)}</strong>
-              </div>
-              <div className="result-receipt-row">
-                <span>คืนเงินเข้ากระเป๋า</span>
-                <strong style={{ color: 'var(--color-success)' }}>
-                  {formatSatang(receipt.refundedSatang)}
+                <span>ความยาววิดีโอ</span>
+                <strong>
+                  {run.durationSeconds && run.durationSeconds > 0
+                    ? `${run.durationSeconds} วินาที`
+                    : '—'}
                 </strong>
+              </div>
+              <div className="result-receipt-row">
+                <span>ค่าสร้างวิดีโอ</span>
+                <strong>
+                  {formatSatang(genCostSatang)}
+                  {receipt.refundedSatang > 0 && (
+                    <span
+                      className="small"
+                      style={{ color: 'var(--color-success)', marginLeft: 6, fontWeight: 500 }}
+                    >
+                      (คืนเงิน {formatSatang(receipt.refundedSatang)})
+                    </span>
+                  )}
+                </strong>
+              </div>
+            </div>
+
+            <div className="result-summary-section">
+              {(() => {
+                const imageRefs = run.references.filter(
+                  (r) => r.type !== 'voice_audio' && r.type !== 'reference_video',
+                );
+                const videoRefs = run.references.filter((r) => r.type === 'reference_video');
+                const audioRefs = run.references.filter((r) => r.type === 'voice_audio');
+                return (
+                  <>
+                    <div className="result-summary-section__label">
+                      รูปอ้างอิงที่ใช้ ({imageRefs.length} รูป)
+                    </div>
+                    {imageRefs.length > 0 ? (
+                      <div className="result-refs-grid">
+                        {imageRefs.map((ref, idx) => {
+                          const isChar = ref.type === 'character_image';
+                          return (
+                            <a
+                              key={`${ref.url}-${idx}`}
+                              href={ref.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="result-ref-thumb"
+                              title={isChar ? 'รูปตัวละคร' : `รูปสินค้า #${idx + 1}`}
+                            >
+                              <img
+                                src={ref.url}
+                                alt={isChar ? 'รูปตัวละคร' : `รูปสินค้า #${idx + 1}`}
+                              />
+                              {isChar && (
+                                <span className="result-ref-thumb__badge">ตัวละคร</span>
+                              )}
+                            </a>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="muted small">ไม่มีข้อมูลรูปอ้างอิงสำหรับ Take นี้</div>
+                    )}
+                    {videoRefs.length > 0 && (
+                      <div className="result-voice-ref">
+                        <div className="result-summary-section__label">
+                          วิดีโออ้างอิงที่ใช้ ({videoRefs.map((_, i) => `@Video${i + 1}`).join(', ')})
+                        </div>
+                        {videoRefs.map((ref, idx) => (
+                          <div key={`${ref.url}-${idx}`} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            <span className="muted small">@Video{idx + 1}</span>
+                            <video
+                              controls
+                              playsInline
+                              preload="metadata"
+                              src={ref.url}
+                              aria-label={`วิดีโออ้างอิง @Video${idx + 1}`}
+                              style={{ width: '100%', maxHeight: 200, borderRadius: 10, background: '#111' }}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {audioRefs.length > 0 && (
+                      <div className="result-voice-ref">
+                        <div className="result-summary-section__label">
+                          เสียงอ้างอิงที่ใช้ ({audioRefs.map((_, i) => `@Audio${i + 1}`).join(', ')})
+                        </div>
+                        {audioRefs.map((ref, idx) => (
+                          <div key={`${ref.url}-${idx}`} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            {audioRefs.length > 1 && (
+                              <span className="muted small">@Audio{idx + 1}</span>
+                            )}
+                            <audio
+                              controls
+                              preload="metadata"
+                              src={ref.url}
+                              aria-label={`เสียงอ้างอิง @Audio${idx + 1}`}
+                              style={{ width: '100%' }}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+
+            <div className="result-summary-section">
+              <label className="result-summary-section__label" htmlFor="take-note-input">
+                โน้ต / Feedback สำหรับ Take นี้
+              </label>
+              <textarea
+                id="take-note-input"
+                className="result-note-box"
+                rows={3}
+                maxLength={2000}
+                placeholder="จดข้อบกพร่องหรือสิ่งที่อยากแก้ เช่น จังหวะพูดเร็วไป, มือเพี้ยนช่วงวินาทีที่ 6, ชอบมุมกล้องช็อตแรก..."
+                value={noteDraft}
+                onChange={(e) => {
+                  setNoteDraft(e.target.value);
+                  setNoteSaved(false);
+                }}
+              />
+              {noteError && (
+                <div className="danger small" role="alert">
+                  {noteError}
+                </div>
+              )}
+              <div className="result-note-actions">
+                <span className="muted small">
+                  {noteSaved ? 'บันทึกโน้ตแล้ว' : `${noteDraft.length} / 2000`}
+                </span>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={savingNote}
+                  disabled={!noteDirty}
+                  onClick={() => void handleSaveNote()}
+                >
+                  บันทึกโน้ต
+                </Button>
               </div>
             </div>
           </div>
@@ -379,15 +558,15 @@ export function VideoResultScreen() {
           <button
             type="button"
             className="btn btn-outline"
-            onClick={() => navigate('/projects')}
+            onClick={() => navigate('/videos')}
           >
-            กลับไปโปรเจกต์
+            กลับไปวิดีโอของฉัน
           </button>
           {projectId && (
             <button
               type="button"
               className="btn btn-outline"
-              onClick={() => navigate(promptPath)}
+              onClick={() => navigate(promptPath, { state: promptState })}
             >
               ปรับ Prompt / รูป แล้วสร้างใหม่
             </button>

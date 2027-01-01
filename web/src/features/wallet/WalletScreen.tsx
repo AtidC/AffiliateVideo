@@ -2,14 +2,20 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiException } from '../../core/api/client';
 import { formatSatang } from '../../core/utils/money';
-import { Badge } from '../../shared/ui';
-import { Button } from '../../shared/ui';
-import { EmptyState } from '../../shared/ui';
-import { ErrorState } from '../../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Icon } from '../../shared/ui';
 import { useWallet } from './WalletContext';
-import { getTransactions, topup } from './walletRepository';
+import {
+  createPromptPayTopup,
+  getPaymentIntent,
+  getTransactions,
+  simulateMockPayment,
+  topup,
+  type PaymentIntent,
+} from './walletRepository';
 
 const presetAmounts = [100, 200, 500, 1000];
+const MAX_PROMPTPAY_BAHT = 150000;
+const PAYMENT_POLL_INTERVAL_MS = 4000;
 
 const TX_TYPE_LABELS: Record<string, string> = {
   topup: 'เติมเงิน',
@@ -47,6 +53,16 @@ function sanitizeReturnTo(raw: string | null): string | null {
   return raw;
 }
 
+function formatCountdown(expiresAt?: string): string | null {
+  if (!expiresAt) return null;
+  const target = Date.parse(expiresAt);
+  if (Number.isNaN(target)) return null;
+  const diffSec = Math.max(0, Math.floor((target - Date.now()) / 1000));
+  const mm = String(Math.floor(diffSec / 60)).padStart(2, '0');
+  const ss = String(diffSec % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
 export function WalletScreen() {
   // The shared WalletContext is the single source of truth for the balance:
   // no duplicate GET /v1/wallet on mount or after a top-up.
@@ -64,6 +80,10 @@ export function WalletScreen() {
   const [selectedAmount, setSelectedAmount] = useState(10000);
   const [customAmount, setCustomAmount] = useState('100');
   const [busy, setBusy] = useState(false);
+  const [checkingPayment, setCheckingPayment] = useState(false);
+  const [simulating, setSimulating] = useState(false);
+  const [activeIntent, setActiveIntent] = useState<PaymentIntent | null>(null);
+  const [countdown, setCountdown] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [snackbar, setSnackbar] = useState<string | null>(null);
 
@@ -86,23 +106,119 @@ export function WalletScreen() {
     return () => window.clearTimeout(timer);
   }, [snackbar]);
 
+  const finishPaidIntent = useCallback(async () => {
+    setActiveIntent(null);
+    await Promise.all([refreshWalletContext(), loadTransactions()]);
+    setSnackbar('เติมเงินผ่าน PromptPay สำเร็จ');
+  }, [refreshWalletContext, loadTransactions]);
+
+  useEffect(() => {
+    if (!activeIntent || activeIntent.status !== 'pending' || !activeIntent.expiresAt) {
+      setCountdown(null);
+      return;
+    }
+    const tick = () => setCountdown(formatCountdown(activeIntent.expiresAt));
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [activeIntent]);
+
+  useEffect(() => {
+    if (!activeIntent || activeIntent.status !== 'pending') return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const latest = await getPaymentIntent(activeIntent.id);
+        if (cancelled) return;
+        if (latest.status === 'succeeded') {
+          await finishPaidIntent();
+          return;
+        }
+        setActiveIntent(latest);
+        if (latest.status !== 'pending') return;
+      } catch {
+        // Keep polling gently on transient network errors.
+      }
+      if (!cancelled) {
+        timer = window.setTimeout(() => void poll(), PAYMENT_POLL_INTERVAL_MS);
+      }
+    };
+    timer = window.setTimeout(() => void poll(), PAYMENT_POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [activeIntent?.id, activeIntent?.status, finishPaidIntent]);
+
+  async function handleCheckPaymentNow() {
+    if (!activeIntent) return;
+    setCheckingPayment(true);
+    try {
+      const latest = await getPaymentIntent(activeIntent.id);
+      if (latest.status === 'succeeded') {
+        await finishPaidIntent();
+      } else {
+        setActiveIntent(latest);
+      }
+    } catch (e) {
+      setError(e instanceof ApiException ? e.message : 'ตรวจสอบสถานะไม่สำเร็จ');
+    } finally {
+      setCheckingPayment(false);
+    }
+  }
+
+  async function handleSimulate(status: 'successful' | 'failed') {
+    if (!activeIntent) return;
+    setSimulating(true);
+    try {
+      const updated = await simulateMockPayment(activeIntent.id, status);
+      if (updated.status === 'succeeded') {
+        await finishPaidIntent();
+      } else {
+        setActiveIntent(updated);
+      }
+    } catch (e) {
+      setError(e instanceof ApiException ? e.message : 'จำลองสถานะไม่สำเร็จ');
+    } finally {
+      setSimulating(false);
+    }
+  }
+
   async function handleTopup() {
     const amount = Number.parseInt(customAmount, 10) || 0;
     if (amount < 100) {
       setError('จำนวนเงินขั้นต่ำ ฿100');
       return;
     }
+    if (amount > MAX_PROMPTPAY_BAHT) {
+      setError('ยอดเติมเงินผ่าน PromptPay สูงสุด ฿150,000 ต่อครั้ง');
+      return;
+    }
+    const idempotencyKey = `topup-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     setBusy(true);
     setError(null);
     try {
-      await topup({
+      const intent = await createPromptPayTopup({
         amountSatang: amount * 100,
-        idempotencyKey: `topup-${Date.now()}`,
+        idempotencyKey,
       });
-      // One GET /v1/wallet syncs both this screen and the AppShell card/pill.
-      await Promise.all([refreshWalletContext(), loadTransactions()]);
-      setSnackbar('เติมเงินสำเร็จ');
+      setActiveIntent(intent);
     } catch (e) {
+      if (e instanceof ApiException && e.statusCode === 503 && e.code === 'provider_not_configured') {
+        try {
+          await topup({
+            amountSatang: amount * 100,
+            idempotencyKey,
+          });
+          await Promise.all([refreshWalletContext(), loadTransactions()]);
+          setSnackbar('เติมเงินสำเร็จ');
+          return;
+        } catch (fallbackErr) {
+          setError(fallbackErr instanceof ApiException ? fallbackErr.message : 'เติมเงินไม่สำเร็จ');
+          return;
+        }
+      }
       setError(e instanceof ApiException ? e.message : 'เติมเงินไม่สำเร็จ');
     } finally {
       setBusy(false);
@@ -246,6 +362,98 @@ export function WalletScreen() {
         </div>
         </div>
       </div>
+      {activeIntent && (
+        <div
+          className="promptpay-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="สแกน QR PromptPay"
+        >
+          <div className="promptpay-modal">
+            <div className="promptpay-modal__head">
+              <strong>สแกน QR PromptPay</strong>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="ปิดหน้าต่าง"
+                onClick={() => setActiveIntent(null)}
+              >
+                <Icon name="x" size={18} />
+              </button>
+            </div>
+            <div className="promptpay-modal__amount tabular-nums">
+              {formatSatang(activeIntent.amount)}
+            </div>
+            {activeIntent.qrImageUrl ? (
+              <img
+                src={activeIntent.qrImageUrl}
+                alt="PromptPay QR Code"
+                className="promptpay-modal__qr"
+              />
+            ) : (
+              <div className="promptpay-modal__qr-empty muted small">
+                ไม่พบรูป QR Code กรุณาลองสร้างรายการใหม่อีกครั้ง
+              </div>
+            )}
+            {countdown && activeIntent.status === 'pending' && (
+              <div className="muted small tabular-nums">
+                QR หมดอายุใน {countdown}
+              </div>
+            )}
+            {activeIntent.status === 'pending' && (
+              <div className="promptpay-modal__status">
+                <span className="spinner" />
+                <span>กำลังรอการยืนยันยอดชำระอัตโนมัติ...</span>
+              </div>
+            )}
+            {activeIntent.status === 'expired' && (
+              <div className="promptpay-modal__warn small">
+                QR Code หมดอายุแล้ว กรุณาสร้างรายการใหม่
+              </div>
+            )}
+            {activeIntent.status === 'failed' && (
+              <div className="danger small">
+                การชำระเงินไม่สำเร็จ กรุณาลองใหม่อีกครั้ง
+              </div>
+            )}
+            <div className="promptpay-modal__actions">
+              {activeIntent.status === 'pending' ? (
+                <Button
+                  variant="outline"
+                  loading={checkingPayment}
+                  onClick={() => void handleCheckPaymentNow()}
+                >
+                  ตรวจสอบสถานะตอนนี้
+                </Button>
+              ) : (
+                <Button variant="primary" onClick={() => setActiveIntent(null)}>
+                  ปิดหน้าต่าง
+                </Button>
+              )}
+            </div>
+            {activeIntent.provider === 'omise_mock' && activeIntent.status === 'pending' && (
+              <div className="promptpay-modal__mock">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={simulating}
+                  onClick={() => void handleSimulate('successful')}
+                >
+                  จำลองชำระเงินสำเร็จ
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  loading={simulating}
+                  onClick={() => void handleSimulate('failed')}
+                >
+                  จำลองไม่สำเร็จ
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       {snackbar && <div className="snackbar">{snackbar}</div>}
     </>
   );

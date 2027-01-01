@@ -33,6 +33,19 @@ type CreateInput struct {
 	Brief           string
 	Format          string
 	CharacterID     string
+	VoiceAudioURL   string
+}
+
+func validateVoiceAudioURL(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	uri, err := url.Parse(trimmed)
+	if err != nil || uri.Scheme != "https" || uri.Hostname() == "" {
+		return fmt.Errorf("%w: voiceAudioUrl must be an https URL", ErrInvalidInput)
+	}
+	return nil
 }
 
 // Service owns project CRUD and ownership checks. All reads and writes go
@@ -77,6 +90,9 @@ func (s *Service) Create(ctx context.Context, ownerID string, input CreateInput)
 	if err := validateProductURL(input.ProductURL); err != nil {
 		return domain.Project{}, err
 	}
+	if err := validateVoiceAudioURL(input.VoiceAudioURL); err != nil {
+		return domain.Project{}, err
+	}
 	format := input.Format
 	if strings.TrimSpace(format) == "" {
 		format = "9:16"
@@ -100,6 +116,7 @@ func (s *Service) Create(ctx context.Context, ownerID string, input CreateInput)
 		Brief:            input.Brief,
 		Format:           format,
 		CharacterID:      input.CharacterID,
+		VoiceAudioURL:    strings.TrimSpace(input.VoiceAudioURL),
 		Status:           domain.ProjectDraft,
 		ThumbnailURL:     thumbnail,
 		CreatedAt:        now,
@@ -153,37 +170,54 @@ func (s *Service) UpdateLatest(ctx context.Context, ownerID, id string, latestPl
 }
 
 // UpdateReferences replaces a project's product reference images while
-// enforcing ownership, https URLs, and the 1-49 product image quota.
+// enforcing ownership, https URLs, and the 1-10 product image quota.
 func (s *Service) UpdateReferences(ctx context.Context, ownerID, id string, referenceImages []string) (domain.Project, error) {
+	return s.Update(ctx, ownerID, id, &referenceImages, nil)
+}
+
+// Update patches a project's product reference images and/or voiceAudioUrl
+// (pointer to "" clears the voice reference).
+func (s *Service) Update(ctx context.Context, ownerID, id string, referenceImages *[]string, voiceAudioURL *string) (domain.Project, error) {
+	if referenceImages == nil && voiceAudioURL == nil {
+		return domain.Project{}, fmt.Errorf("%w: no fields to update", ErrInvalidInput)
+	}
 	p, err := s.Get(ctx, ownerID, id)
 	if err != nil {
 		return domain.Project{}, err
 	}
-	cleaned := make([]string, 0, len(referenceImages))
-	for _, raw := range referenceImages {
-		trimmed := strings.TrimSpace(raw)
-		if trimmed == "" {
-			continue
+	if referenceImages != nil {
+		cleaned := make([]string, 0, len(*referenceImages))
+		for _, raw := range *referenceImages {
+			trimmed := strings.TrimSpace(raw)
+			if trimmed == "" {
+				continue
+			}
+			uri, parseErr := url.Parse(trimmed)
+			if parseErr != nil || uri.Scheme != "https" || uri.Hostname() == "" {
+				return domain.Project{}, fmt.Errorf("%w: reference image URL must be an https URL", ErrInvalidInput)
+			}
+			cleaned = append(cleaned, trimmed)
 		}
-		uri, parseErr := url.Parse(trimmed)
-		if parseErr != nil || uri.Scheme != "https" || uri.Hostname() == "" {
-			return domain.Project{}, fmt.Errorf("%w: reference image URL must be an https URL", ErrInvalidInput)
+		if len(cleaned) < 1 || len(cleaned) > 10 {
+			return domain.Project{}, fmt.Errorf("%w: product reference images must be between 1 and 10 (got %d)", ErrInvalidInput, len(cleaned))
 		}
-		cleaned = append(cleaned, trimmed)
-	}
-	if len(cleaned) < 1 || len(cleaned) > 49 {
-		return domain.Project{}, fmt.Errorf("%w: product reference images must be between 1 and 49 (got %d)", ErrInvalidInput, len(cleaned))
-	}
-	p.ReferenceImages = cleaned
-	thumbFound := false
-	for _, u := range cleaned {
-		if u == p.ThumbnailURL {
-			thumbFound = true
-			break
+		p.ReferenceImages = cleaned
+		thumbFound := false
+		for _, u := range cleaned {
+			if u == p.ThumbnailURL {
+				thumbFound = true
+				break
+			}
+		}
+		if strings.TrimSpace(p.ThumbnailURL) == "" || !thumbFound {
+			p.ThumbnailURL = cleaned[0]
 		}
 	}
-	if strings.TrimSpace(p.ThumbnailURL) == "" || !thumbFound {
-		p.ThumbnailURL = cleaned[0]
+	if voiceAudioURL != nil {
+		if err := validateVoiceAudioURL(*voiceAudioURL); err != nil {
+			return domain.Project{}, err
+		}
+		p.VoiceAudioURL = strings.TrimSpace(*voiceAudioURL)
 	}
 	p.UpdatedAt = s.now().UTC()
 	if err := s.store.Save(ctx, p); err != nil {

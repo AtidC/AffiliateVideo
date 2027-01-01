@@ -85,6 +85,9 @@ func (g *HiggsfieldGenerator) doCall(ctx context.Context, httpReq *http.Request,
 			Method:    httpReq.Method,
 			URL:       httpReq.URL.String(),
 			ElapsedMs: elapsedMs,
+			ReqBytes:  len(body),
+			Phase:     "await_headers",
+			ErrorKind: "request_error",
 			Input:     body,
 			Err:       callErr,
 		})
@@ -101,21 +104,59 @@ func (g *HiggsfieldGenerator) doCall(ctx context.Context, httpReq *http.Request,
 			URL:       httpReq.URL.String(),
 			Status:    resp.StatusCode,
 			ElapsedMs: elapsedMs,
+			ReqBytes:  len(body),
+			Phase:     "json_read",
+			ErrorKind: "stream_error",
 			Input:     body,
 			Err:       err,
 		})
 		return nil, nil, err
 	}
+	var meta map[string]any
+	var summary struct {
+		RequestID string `json:"request_id"`
+		Status    string `json:"status"`
+		Video     *struct {
+			URL string `json:"url"`
+		} `json:"video"`
+	}
+	if json.Unmarshal(raw, &summary) == nil {
+		m := map[string]any{}
+		if summary.RequestID != "" {
+			m["request_id"] = summary.RequestID
+		}
+		if summary.Status != "" {
+			m["job_status"] = summary.Status
+		}
+		if summary.Video != nil && summary.Video.URL != "" {
+			m["has_video"] = true
+		}
+		if len(m) > 0 {
+			meta = m
+		}
+	}
+	errorKind := ""
+	errorSnippet := ""
+	if resp.StatusCode >= 400 {
+		errorKind = "http_error"
+		errorSnippet = strings.TrimSpace(string(raw))
+	}
 	logger.LogIO(ctx, logger.IOEvent{
-		Source:    source,
-		Msg:       msg,
-		Target:    "higgsfield",
-		Method:    httpReq.Method,
-		URL:       httpReq.URL.String(),
-		Status:    resp.StatusCode,
-		ElapsedMs: elapsedMs,
-		Input:     body,
-		Output:    raw,
+		Source:       source,
+		Msg:          msg,
+		Target:       "higgsfield",
+		Method:       httpReq.Method,
+		URL:          httpReq.URL.String(),
+		Status:       resp.StatusCode,
+		ElapsedMs:    elapsedMs,
+		ReqBytes:     len(body),
+		RespBytes:    len(raw),
+		Phase:        "done",
+		ErrorKind:    errorKind,
+		ErrorSnippet: errorSnippet,
+		Meta:         meta,
+		Input:        body,
+		Output:       raw,
 	})
 	return resp, raw, nil
 }
@@ -127,6 +168,8 @@ func (g *HiggsfieldGenerator) authHeader() string {
 type higgsfieldSubmitRequest struct {
 	Prompt        string   `json:"prompt"`
 	ImageURLs     []string `json:"image_urls"`
+	VideoURLs     []string `json:"video_urls,omitempty"`
+	AudioURLs     []string `json:"audio_urls,omitempty"`
 	Duration      int      `json:"duration"`
 	Resolution    string   `json:"resolution"`
 	AspectRatio   string   `json:"aspect_ratio"`
@@ -158,29 +201,45 @@ func (g *HiggsfieldGenerator) Submit(ctx context.Context, req SceneRequest) (*Jo
 		return nil, ErrNotConfigured
 	}
 	images := make([]string, 0, len(req.References))
+	var videos []string
+	var audios []string
 	productCount, charCount := 0, 0
 	for _, ref := range req.References {
-		if ref.Type == "product_image" || ref.Type == "character_image" {
-			if strings.TrimSpace(ref.URL) != "" {
-				images = append(images, ref.URL)
-				if ref.Type == "product_image" {
-					productCount++
-				} else {
-					charCount++
-				}
-			}
+		trimmed := strings.TrimSpace(ref.URL)
+		if trimmed == "" {
+			continue
+		}
+		switch ref.Type {
+		case "product_image":
+			images = append(images, trimmed)
+			productCount++
+		case "character_image":
+			images = append(images, trimmed)
+			charCount++
+		case "scene_image":
+			images = append(images, trimmed)
+		case "reference_video":
+			videos = append(videos, trimmed)
+		case "voice_audio", "bgm_audio", "audio_reference":
+			audios = append(audios, trimmed)
 		}
 	}
 	// ADR-06 reference image quota invariant: 1-49 product images, at most
-	// one character image, 50 image_urls total. No Text-to-Video fallback.
+	// 5 character images, 50 image_urls total (including optional scene_image). No Text-to-Video fallback.
 	if productCount < 1 || productCount > 49 {
 		return nil, fmt.Errorf("%w: product reference images must be between 1 and 49 (got %d)", ErrUnsupported, productCount)
 	}
-	if charCount > 1 {
-		return nil, fmt.Errorf("%w: at most 1 character reference image is allowed (got %d)", ErrUnsupported, charCount)
+	if charCount > 5 {
+		return nil, fmt.Errorf("%w: at most 5 character reference images are allowed (got %d)", ErrUnsupported, charCount)
 	}
-	if productCount+charCount > 50 {
-		return nil, fmt.Errorf("%w: total reference images must not exceed 50 (got %d)", ErrUnsupported, productCount+charCount)
+	if len(images) > 50 {
+		return nil, fmt.Errorf("%w: total reference images must not exceed 50 (got %d)", ErrUnsupported, len(images))
+	}
+	if len(videos) > 10 {
+		return nil, fmt.Errorf("%w: at most 10 video references are allowed (got %d)", ErrUnsupported, len(videos))
+	}
+	if len(audios) > 10 {
+		return nil, fmt.Errorf("%w: at most 10 audio references are allowed (got %d)", ErrUnsupported, len(audios))
 	}
 	if req.DurationSeconds < 2 || req.DurationSeconds > 45 {
 		return nil, fmt.Errorf("%w: duration %d out of range 2-45", ErrUnsupported, req.DurationSeconds)
@@ -199,6 +258,8 @@ func (g *HiggsfieldGenerator) Submit(ctx context.Context, req SceneRequest) (*Jo
 	body, err := json.Marshal(higgsfieldSubmitRequest{
 		Prompt:        req.Prompt,
 		ImageURLs:     images,
+		VideoURLs:     videos,
+		AudioURLs:     audios,
 		Duration:      req.DurationSeconds,
 		Resolution:    resolution,
 		AspectRatio:   aspect,

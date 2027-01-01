@@ -1,5 +1,9 @@
 import { api } from '../../core/api/client';
-import { parseVideoPromptPlan, type VideoPromptPlan } from './videoPromptPlan';
+import {
+  parseVideoPromptPlan,
+  type VideoPromptPlan,
+  type VideoReferenceItem,
+} from './videoPromptPlan';
 
 export interface GeneratePromptInput {
   projectId: string;
@@ -12,6 +16,10 @@ export interface GeneratePromptInput {
   productImages?: string[];
   durationSeconds?: number;
   characterImageUrl?: string;
+  voiceAudioUrl?: string;
+  secondaryVoiceAudioUrl?: string;
+  voiceMode?: 'character' | 'offscreen';
+  videoReferences?: VideoReferenceItem[];
 }
 
 export const VIDEO_FORMAT = '9:16' as const;
@@ -40,6 +48,12 @@ export async function generateVideoPrompt(
         : {}),
       ...(input.durationSeconds !== undefined ? { durationSeconds: input.durationSeconds } : {}),
       ...(input.characterImageUrl ? { characterImageUrl: input.characterImageUrl } : {}),
+      ...(input.voiceAudioUrl ? { voiceAudioUrl: input.voiceAudioUrl } : {}),
+      ...(input.secondaryVoiceAudioUrl ? { secondaryVoiceAudioUrl: input.secondaryVoiceAudioUrl } : {}),
+      ...(input.voiceMode ? { voiceMode: input.voiceMode } : {}),
+      ...(input.videoReferences && input.videoReferences.length > 0
+        ? { videoReferences: input.videoReferences }
+        : {}),
     },
     signal,
   );
@@ -62,7 +76,11 @@ export async function refineVideoPrompt(
   projectId: string,
   feedback: string,
   signal?: AbortSignal,
-  options?: { productImages?: string[]; characterImageUrl?: string },
+  options?: {
+    productImages?: string[];
+    characterImageUrl?: string;
+    videoReferences?: VideoReferenceItem[];
+  },
 ): Promise<VideoPromptPlan> {
   const data = await api.post<Record<string, unknown>>(
     `/v1/projects/${projectId}/prompt/refine`,
@@ -73,6 +91,9 @@ export async function refineVideoPrompt(
         : {}),
       ...(options?.characterImageUrl
         ? { characterImageUrl: options.characterImageUrl }
+        : {}),
+      ...(options?.videoReferences !== undefined
+        ? { videoReferences: options.videoReferences }
         : {}),
     },
     signal,

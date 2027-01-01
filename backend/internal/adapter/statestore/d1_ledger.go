@@ -144,6 +144,9 @@ func (l *D1Ledger) do(ctx context.Context, method, path string, body any) ([]byt
 			Method:    method,
 			URL:       l.BaseURL + path,
 			ElapsedMs: elapsedMs,
+			ReqBytes:  len(reqBytes),
+			Phase:     "await_headers",
+			ErrorKind: "request_error",
 			Input:     reqBytes,
 			Err:       fmt.Errorf("%w: %v", ErrStateUnavailable, callErr),
 		})
@@ -160,6 +163,9 @@ func (l *D1Ledger) do(ctx context.Context, method, path string, body any) ([]byt
 			URL:       l.BaseURL + path,
 			Status:    resp.StatusCode,
 			ElapsedMs: elapsedMs,
+			ReqBytes:  len(reqBytes),
+			Phase:     "json_read",
+			ErrorKind: "stream_error",
 			Input:     reqBytes,
 			Err:       err,
 		})
@@ -168,20 +174,31 @@ func (l *D1Ledger) do(ctx context.Context, method, path string, body any) ([]byt
 	// A 404 on GET /wallet is expected for users who have never topped up;
 	// log it as INFO instead of ERROR.
 	level := slog.LevelInfo
-	if resp.StatusCode >= 400 && !(method == http.MethodGet && resp.StatusCode == http.StatusNotFound) {
-		level = slog.LevelError
+	errorKind := ""
+	errorSnippet := ""
+	if resp.StatusCode >= 400 {
+		errorKind = "http_error"
+		errorSnippet = string(raw)
+		if !(method == http.MethodGet && resp.StatusCode == http.StatusNotFound) {
+			level = slog.LevelError
+		}
 	}
 	logger.LogIO(ctx, logger.IOEvent{
-		Source:    "statestore.(*D1Ledger).do",
-		Msg:       ioMsg(method, path),
-		Target:    "worker_state",
-		Method:    method,
-		URL:       l.BaseURL + path,
-		Status:    resp.StatusCode,
-		ElapsedMs: elapsedMs,
-		Input:     reqBytes,
-		Output:    raw,
-		Level:     &level,
+		Source:       "statestore.(*D1Ledger).do",
+		Msg:          ioMsg(method, path),
+		Target:       "worker_state",
+		Method:       method,
+		URL:          l.BaseURL + path,
+		Status:       resp.StatusCode,
+		ElapsedMs:    elapsedMs,
+		ReqBytes:     len(reqBytes),
+		RespBytes:    len(raw),
+		Phase:        "done",
+		ErrorKind:    errorKind,
+		ErrorSnippet: errorSnippet,
+		Input:        reqBytes,
+		Output:       raw,
+		Level:        &level,
 	})
 	if resp.StatusCode >= 400 {
 		var e struct {

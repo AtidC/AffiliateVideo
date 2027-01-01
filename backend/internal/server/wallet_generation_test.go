@@ -2,12 +2,16 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/AtidC/AffiliateVideo/backend/internal/adapter/llm"
 	"github.com/AtidC/AffiliateVideo/backend/internal/adapter/video"
+	"github.com/AtidC/AffiliateVideo/backend/internal/domain"
 	"github.com/AtidC/AffiliateVideo/backend/internal/pricing"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/prompt"
 	"github.com/AtidC/AffiliateVideo/backend/internal/usecase/wallet"
@@ -252,16 +256,39 @@ func TestConfirmAndGenerateQuotaViolation(t *testing.T) {
 	}
 
 	rec = doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/generation-runs", "u1", map[string]any{
-		"planRevision": 1, "idempotencyKey": "quota-2char", "aspectRatio": "9:16",
+		"planRevision": 1, "idempotencyKey": "quota-6char", "aspectRatio": "9:16",
 		"resolution": "720p",
 		"references": []map[string]string{
 			{"type": "product_image", "url": "https://img.example.com/p.jpg"},
 			{"type": "character_image", "url": "https://img.example.com/c1.jpg"},
 			{"type": "character_image", "url": "https://img.example.com/c2.jpg"},
+			{"type": "character_image", "url": "https://img.example.com/c3.jpg"},
+			{"type": "character_image", "url": "https://img.example.com/c4.jpg"},
+			{"type": "character_image", "url": "https://img.example.com/c5.jpg"},
+			{"type": "character_image", "url": "https://img.example.com/c6.jpg"},
 		},
 	})
 	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("two character images status = %d body=%s", rec.Code, rec.Body.String())
+		t.Fatalf("six character images status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p1/generation-runs", "u1", map[string]any{
+		"planRevision": 1, "idempotencyKey": "quota-8voice", "aspectRatio": "9:16",
+		"resolution": "720p",
+		"references": []map[string]string{
+			{"type": "product_image", "url": "https://img.example.com/p.jpg"},
+			{"type": "voice_audio", "url": "https://cdn.example.com/v1.wav"},
+			{"type": "voice_audio", "url": "https://cdn.example.com/v2.wav"},
+			{"type": "voice_audio", "url": "https://cdn.example.com/v3.wav"},
+			{"type": "voice_audio", "url": "https://cdn.example.com/v4.wav"},
+			{"type": "voice_audio", "url": "https://cdn.example.com/v5.wav"},
+			{"type": "voice_audio", "url": "https://cdn.example.com/v6.wav"},
+			{"type": "voice_audio", "url": "https://cdn.example.com/v7.wav"},
+			{"type": "voice_audio", "url": "https://cdn.example.com/v8.wav"},
+		},
+	})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("eight voice audios status = %d body=%s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -374,4 +401,492 @@ func TestCreateImageUploadURLStubReturns503(t *testing.T) {
 	if errBody.Error.Code != "provider_not_configured" {
 		t.Fatalf("error.code = %q, want provider_not_configured", errBody.Error.Code)
 	}
+}
+
+type twoStageFakeLLM struct{ raw string }
+
+func (f twoStageFakeLLM) Name() string { return "two-stage-fake" }
+func (f twoStageFakeLLM) GenerateVideoPromptPlan(_ context.Context, _ llm.PromptRequest) (string, error) {
+	return f.raw, nil
+}
+
+type twoStageFakeCompiler struct {
+	raw   string
+	err   error
+	calls int
+}
+
+func (f *twoStageFakeCompiler) CompileHappyWanPrompt(_ context.Context, _ llm.CompileRequest) (string, error) {
+	f.calls++
+	return f.raw, f.err
+}
+
+func TestCreateGenerationRunAutoCompilesBeforeReservingFunds(t *testing.T) {
+	thaiStoryboardJSON := `{
+		"schemaVersion": "2.0",
+		"overview": "รีวิวเซรั่มเช้า",
+		"visualDirection": "แสงเช้าอุ่น",
+		"character": "หญิงไทย",
+		"shots": [{
+			"index": 1, "startSec": 0, "endSec": 5, "tag": "HOOK",
+			"action": "หยิบขวดเซรั่ม", "camera": "โคลสอัพ",
+			"dialogue": "เช้านี้ผิวใสมาก!", "audio": "เพลงเบา ๆ"
+		}]
+	}`
+	englishCompiledJSON := `{
+		"schemaVersion": "2.0",
+		"overview": "Warm morning serum reel.",
+		"visualDirection": "Golden daylight",
+		"character": "Young Thai woman",
+		"shots": [{
+			"index": 1, "startSec": 0, "endSec": 5, "tag": "HOOK",
+			"action": "Lifts glass serum bottle in sunlight", "camera": "Macro close-up",
+			"dialogue": "ignored", "audio": "Soft acoustic"
+		}]
+	}`
+
+	t.Run("compiler failure leaves wallet untouched", func(t *testing.T) {
+		compiler := &twoStageFakeCompiler{err: llm.ErrInvalidOutput}
+		ps := prompt.NewService(twoStageFakeLLM{raw: thaiStoryboardJSON})
+		ps.SetCompilerLLM(compiler)
+		ledger := wallet.NewLedger()
+		_ = ledger.Topup(context.Background(), "u1", 50000, "t1", "k1")
+		srv := NewWithServices(ps, ledger, video.StubGenerator{}, pricing.Config{Version: "test", THBPerSecond: 400})
+
+		plan, err := ps.Generate(context.Background(), "p1", llm.PromptRequest{ProductTitle: "Serum", DurationSeconds: 5})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/v1/projects/p1/generation-runs", strings.NewReader(`{
+			"planRevision": 1, "idempotencyKey": "gen-fail", "resolution": "720p", "durationSeconds": 5,
+			"references": [{"type":"product_image","url":"https://img.example.com/1.jpg"}]
+		}`))
+		req.Header.Set("X-User-ID", "u1")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadGateway {
+			t.Fatalf("expected 502 on compiler error, got %d: %s", rec.Code, rec.Body.String())
+		}
+		if plan.Stage != domain.PromptStageStoryboard {
+			t.Fatalf("expected storyboard stage before compile, got %q", plan.Stage)
+		}
+		bal, _ := ledger.Wallet(context.Background(), "u1")
+		if bal.Reserved != 0 || bal.Available != 50000 {
+			t.Fatalf("wallet should remain untouched on compile failure, got %+v", bal)
+		}
+	})
+
+	t.Run("compiles storyboard then reserves funds and generates", func(t *testing.T) {
+		compiler := &twoStageFakeCompiler{raw: englishCompiledJSON}
+		ps := prompt.NewService(twoStageFakeLLM{raw: thaiStoryboardJSON})
+		ps.SetCompilerLLM(compiler)
+		ledger := wallet.NewLedger()
+		_ = ledger.Topup(context.Background(), "u1", 50000, "t1", "k1")
+		srv := NewWithServices(ps, ledger, video.StubGenerator{}, pricing.Config{Version: "test", THBPerSecond: 400})
+
+		if _, err := ps.Generate(context.Background(), "p1", llm.PromptRequest{ProductTitle: "Serum", DurationSeconds: 5}); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/v1/projects/p1/generation-runs", strings.NewReader(`{
+			"planRevision": 1, "idempotencyKey": "gen-ok", "resolution": "720p", "durationSeconds": 5,
+			"references": [{"type":"product_image","url":"https://img.example.com/1.jpg"}]
+		}`))
+		req.Header.Set("X-User-ID", "u1")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("expected 201, got %d: %s", rec.Code, rec.Body.String())
+		}
+		if compiler.calls != 1 {
+			t.Fatalf("compiler calls = %d, want 1", compiler.calls)
+		}
+		updated, _ := ps.Plan("p1", 1)
+		if updated.Stage != domain.PromptStageCompiled {
+			t.Fatalf("stage = %q, want compiled", updated.Stage)
+		}
+		if !strings.Contains(updated.VideoPrompt, "glass serum bottle") || !strings.Contains(updated.VideoPrompt, "เช้านี้ผิวใสมาก!") {
+			t.Fatalf("unexpected compiled prompt:\n%s", updated.VideoPrompt)
+		}
+	})
+}
+
+func TestGenerationRunMetaAndNoteEndpoint(t *testing.T) {
+	ps := prompt.NewService(twoStageFakeLLM{raw: `{
+		"schemaVersion": "2.0",
+		"overview": "o", "visualDirection": "v", "character": "c",
+		"shots": [{"index":1,"startSec":0,"endSec":10,"tag":"HOOK","action":"a","camera":"cam","dialogue":"hi","audio":"au"}]
+	}`})
+	ledger := wallet.NewLedger()
+	_ = ledger.Topup(context.Background(), "u1", 50000, "t1", "k1")
+	srv := NewWithServices(ps, ledger, video.StubGenerator{}, pricing.Config{Version: "test", THBPerSecond: 400})
+	h := srv.Handler()
+
+	if _, err := ps.Generate(context.Background(), "p-meta", llm.PromptRequest{ProductTitle: "Bag", DurationSeconds: 10}); err != nil {
+		t.Fatal(err)
+	}
+	createRec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p-meta/generation-runs", "u1", map[string]any{
+		"planRevision": 1, "idempotencyKey": "meta-1", "resolution": "480p", "aspectRatio": "9:16", "durationSeconds": 10,
+		"references": []map[string]string{
+			{"type": "product_image", "url": "https://img.example.com/p1.jpg"},
+			{"type": "character_image", "url": "https://img.example.com/c1.jpg"},
+		},
+	})
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create = %d: %s", createRec.Code, createRec.Body.String())
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(createRec.Body.Bytes(), &created)
+
+	patchRec := doJSONWithUser(t, h, http.MethodPatch, "/v1/generation-runs/"+created.ID, "u1", map[string]any{
+		"userNote": "เสียงพูดช้าไปนิด",
+	})
+	if patchRec.Code != http.StatusOK {
+		t.Fatalf("patch = %d: %s", patchRec.Code, patchRec.Body.String())
+	}
+	var patched struct {
+		Meta struct {
+			Resolution      string `json:"resolution"`
+			AspectRatio     string `json:"aspectRatio"`
+			DurationSeconds int    `json:"durationSeconds"`
+			UserNote        string `json:"userNote"`
+			References      []struct {
+				Type string `json:"type"`
+				URL  string `json:"url"`
+			} `json:"references"`
+		} `json:"meta"`
+	}
+	if err := json.Unmarshal(patchRec.Body.Bytes(), &patched); err != nil {
+		t.Fatal(err)
+	}
+	if patched.Meta.Resolution != "480p" || patched.Meta.AspectRatio != "9:16" || patched.Meta.DurationSeconds != 10 {
+		t.Fatalf("unexpected meta: %+v", patched.Meta)
+	}
+	if len(patched.Meta.References) != 2 || patched.Meta.UserNote != "เสียงพูดช้าไปนิด" {
+		t.Fatalf("unexpected refs/note: %+v", patched.Meta)
+	}
+
+	denyRec := doJSONWithUser(t, h, http.MethodPatch, "/v1/generation-runs/"+created.ID, "u2", map[string]any{
+		"userNote": "nope",
+	})
+	if denyRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for wrong owner, got %d", denyRec.Code)
+	}
+}
+
+func TestListVideosEndpoint(t *testing.T) {
+	ps := prompt.NewService(twoStageFakeLLM{raw: `{
+		"schemaVersion": "2.0",
+		"overview": "o", "visualDirection": "v", "character": "c",
+		"shots": [{"index":1,"startSec":0,"endSec":10,"tag":"HOOK","action":"a","camera":"cam","dialogue":"hi","audio":"au"}]
+	}`})
+	ledger := wallet.NewLedger()
+	_ = ledger.Topup(context.Background(), "u1", 100000, "t1", "k1")
+	srv := NewWithServices(ps, ledger, video.StubGenerator{}, pricing.Config{Version: "test", THBPerSecond: 400})
+	h := srv.Handler()
+
+	// Create 1 project with a run and 1 draft project without runs.
+	p1Rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects", "u1", map[string]any{
+		"productUrl":      "https://shopee.co.th/product/1/1",
+		"productTitle":    "กระเป๋าเดินทาง",
+		"thumbnailUrl":    "https://img.example.com/bag.jpg",
+		"referenceImages": []string{"https://img.example.com/bag.jpg"},
+		"format":          "9:16",
+	})
+	if p1Rec.Code != http.StatusCreated {
+		t.Fatalf("create p1 = %d: %s", p1Rec.Code, p1Rec.Body.String())
+	}
+	var p1 struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(p1Rec.Body.Bytes(), &p1)
+
+	draftRec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects", "u1", map[string]any{
+		"productUrl":      "https://shopee.co.th/product/2/2",
+		"productTitle":    "เสื้อเชิ้ต",
+		"referenceImages": []string{"https://img.example.com/shirt.jpg"},
+		"format":          "9:16",
+	})
+	if draftRec.Code != http.StatusCreated {
+		t.Fatalf("create draft = %d: %s", draftRec.Code, draftRec.Body.String())
+	}
+
+	if _, err := ps.Generate(context.Background(), p1.ID, llm.PromptRequest{ProductTitle: "กระเป๋าเดินทาง", DurationSeconds: 10}); err != nil {
+		t.Fatal(err)
+	}
+	runRec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/"+p1.ID+"/generation-runs", "u1", map[string]any{
+		"planRevision": 1, "idempotencyKey": "vid-1", "resolution": "720p", "aspectRatio": "9:16", "durationSeconds": 10,
+		"references": []map[string]string{{"type": "product_image", "url": "https://img.example.com/bag.jpg"}},
+	})
+	if runRec.Code != http.StatusCreated {
+		t.Fatalf("create run = %d: %s", runRec.Code, runRec.Body.String())
+	}
+	// Replace with a second run after the first completes: 1 project = 1 video.
+	runRec2 := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/"+p1.ID+"/generation-runs", "u1", map[string]any{
+		"planRevision": 1, "idempotencyKey": "vid-2", "resolution": "720p", "aspectRatio": "9:16", "durationSeconds": 10,
+		"references": []map[string]string{{"type": "product_image", "url": "https://img.example.com/bag.jpg"}},
+	})
+	if runRec2.Code != http.StatusCreated {
+		t.Fatalf("create run 2 = %d: %s", runRec2.Code, runRec2.Body.String())
+	}
+	var run2 struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(runRec2.Body.Bytes(), &run2)
+
+	listRec := doJSONWithUser(t, h, http.MethodGet, "/v1/videos", "u1", nil)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("list videos = %d: %s", listRec.Code, listRec.Body.String())
+	}
+	if strings.Contains(listRec.Body.String(), `"takeNumber"`) {
+		t.Fatalf("list videos must not emit takeNumber: %s", listRec.Body.String())
+	}
+	var resp struct {
+		Videos []struct {
+			ID              string `json:"id"`
+			ProjectID       string `json:"projectId"`
+			DurationSeconds int    `json:"durationSeconds"`
+			ExpiresAt       string `json:"expiresAt"`
+			Expired         bool   `json:"expired"`
+		} `json:"videos"`
+		Drafts []struct {
+			ProductTitle string `json:"productTitle"`
+		} `json:"drafts"`
+	}
+	if err := json.Unmarshal(listRec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Videos) != 1 || resp.Videos[0].ProjectID != p1.ID || resp.Videos[0].ID != run2.ID {
+		t.Fatalf("expected exactly 1 latest video for p1 (%s), got: %+v", run2.ID, resp.Videos)
+	}
+	if resp.Videos[0].ExpiresAt == "" || resp.Videos[0].Expired || resp.Videos[0].DurationSeconds != 10 {
+		t.Fatalf("unexpected expiry/duration: %+v", resp.Videos[0])
+	}
+	if len(resp.Drafts) != 1 || resp.Drafts[0].ProductTitle != "เสื้อเชิ้ต" {
+		t.Fatalf("unexpected drafts: %+v", resp.Drafts)
+	}
+
+	runsRec := doJSONWithUser(t, h, http.MethodGet, "/v1/projects/"+p1.ID+"/generation-runs", "u1", nil)
+	if runsRec.Code != http.StatusOK {
+		t.Fatalf("list project runs = %d: %s", runsRec.Code, runsRec.Body.String())
+	}
+	var runsResp struct {
+		Runs []struct {
+			Run struct {
+				ID string `json:"id"`
+			} `json:"run"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal(runsRec.Body.Bytes(), &runsResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(runsResp.Runs) != 1 || runsResp.Runs[0].Run.ID != run2.ID {
+		t.Fatalf("expected single latest run (%s), got %+v", run2.ID, runsResp.Runs)
+	}
+}
+
+type processingStubGenerator struct{}
+
+func (processingStubGenerator) Name() string { return "processing-stub" }
+func (processingStubGenerator) Submit(_ context.Context, _ video.SceneRequest) (*video.Job, error) {
+	return &video.Job{ProviderJobID: "job-active-1", Status: "processing"}, nil
+}
+func (processingStubGenerator) Poll(_ context.Context, providerJobID string) (*video.Job, error) {
+	return &video.Job{ProviderJobID: providerJobID, Status: "processing"}, nil
+}
+
+func TestCreateGenerationRunBlocksConcurrentActiveRun(t *testing.T) {
+	ps := prompt.NewService(twoStageFakeLLM{raw: `{
+		"schemaVersion": "2.0",
+		"overview": "o", "visualDirection": "v", "character": "c",
+		"shots": [{"index":1,"startSec":0,"endSec":10,"tag":"HOOK","action":"a","camera":"cam","dialogue":"hi","audio":"au"}]
+	}`})
+	ledger := wallet.NewLedger()
+	_ = ledger.Topup(context.Background(), "u1", 50000, "t1", "k1")
+	srv := NewWithServices(ps, ledger, processingStubGenerator{}, pricing.Config{Version: "test", THBPerSecond: 400})
+	h := srv.Handler()
+
+	if _, err := ps.Generate(context.Background(), "p-active", llm.PromptRequest{ProductTitle: "Bag", DurationSeconds: 10}); err != nil {
+		t.Fatal(err)
+	}
+	rec1 := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p-active/generation-runs", "u1", map[string]any{
+		"planRevision": 1, "idempotencyKey": "k-active-1", "resolution": "720p", "aspectRatio": "9:16", "durationSeconds": 10,
+		"references": []map[string]string{{"type": "product_image", "url": "https://img.example.com/bag.jpg"}},
+	})
+	if rec1.Code != http.StatusCreated {
+		t.Fatalf("first run = %d: %s", rec1.Code, rec1.Body.String())
+	}
+	var run1 struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(rec1.Body.Bytes(), &run1)
+
+	// Same idempotency key replays the active run.
+	recReplay := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p-active/generation-runs", "u1", map[string]any{
+		"planRevision": 1, "idempotencyKey": "k-active-1", "resolution": "720p", "aspectRatio": "9:16", "durationSeconds": 10,
+		"references": []map[string]string{{"type": "product_image", "url": "https://img.example.com/bag.jpg"}},
+	})
+	if recReplay.Code != http.StatusCreated {
+		t.Fatalf("idempotent replay = %d: %s", recReplay.Code, recReplay.Body.String())
+	}
+	var replay struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(recReplay.Body.Bytes(), &replay)
+	if replay.ID != run1.ID {
+		t.Fatalf("replay ID = %q, want %q", replay.ID, run1.ID)
+	}
+
+	// Different idempotency key while active must be rejected with 409 already_generating.
+	recConflict := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p-active/generation-runs", "u1", map[string]any{
+		"planRevision": 1, "idempotencyKey": "k-active-2", "resolution": "720p", "aspectRatio": "9:16", "durationSeconds": 10,
+		"references": []map[string]string{{"type": "product_image", "url": "https://img.example.com/bag.jpg"}},
+	})
+	if recConflict.Code != http.StatusConflict {
+		t.Fatalf("concurrent run = %d, want 409: %s", recConflict.Code, recConflict.Body.String())
+	}
+	if !strings.Contains(recConflict.Body.String(), `"already_generating"`) {
+		t.Fatalf("expected already_generating code, got: %s", recConflict.Body.String())
+	}
+}
+
+type capturingStubGenerator struct {
+	lastReq video.SceneRequest
+}
+
+func (c *capturingStubGenerator) Name() string { return "capturing-stub" }
+func (c *capturingStubGenerator) Submit(_ context.Context, req video.SceneRequest) (*video.Job, error) {
+	c.lastReq = req
+	return &video.Job{ProviderJobID: "job-cap-1", Status: "processing"}, nil
+}
+func (c *capturingStubGenerator) Poll(_ context.Context, providerJobID string) (*video.Job, error) {
+	return &video.Job{ProviderJobID: providerJobID, Status: "processing"}, nil
+}
+
+func TestCreateGenerationRunUsesStoryboardGridAsSoleImage1(t *testing.T) {
+	store := prompt.NewMemoryStore()
+	ps := prompt.NewServiceWithStore(twoStageFakeLLM{raw: `{
+		"schemaVersion": "2.0",
+		"overview": "o", "visualDirection": "v", "character": "c",
+		"shots": [{"index":1,"startSec":0,"endSec":10,"tag":"HOOK","action":"a","camera":"cam","dialogue":"hi","audio":"au"}]
+	}`}, store)
+	ledger := wallet.NewLedger()
+	_ = ledger.Topup(context.Background(), "u1", 50000, "t1", "k1")
+	capGen := &capturingStubGenerator{}
+	srv := NewWithServices(ps, ledger, capGen, pricing.Config{Version: "test", THBPerSecond: 400})
+	h := srv.Handler()
+
+	plan, err := ps.Generate(context.Background(), "p-grid-run", llm.PromptRequest{ProductTitle: "Dress", DurationSeconds: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.StoryboardGridURL = "https://cdn.example.com/storyboard-grid.png"
+	plan.StoryboardGridStatus = domain.StoryboardGridReady
+	if err := store.SavePlan(plan, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p-grid-run/generation-runs", "u1", map[string]any{
+		"planRevision": 1, "idempotencyKey": "k-grid-1", "resolution": "720p", "aspectRatio": "9:16", "durationSeconds": 10,
+		"references": []map[string]string{
+			{"type": "product_image", "url": "https://img.example.com/store-model-1.jpg"},
+			{"type": "product_image", "url": "https://img.example.com/store-model-2.jpg"},
+			{"type": "character_image", "url": "https://img.example.com/char.jpg"},
+			{"type": "reference_video", "url": "https://vid.example.com/ref.mp4"},
+			{"type": "voice_audio", "url": "https://aud.example.com/voice.wav"},
+		},
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create run = %d: %s", rec.Code, rec.Body.String())
+	}
+	if len(capGen.lastReq.References) != 3 {
+		t.Fatalf("expected 3 refs (grid + video + audio), got %#v", capGen.lastReq.References)
+	}
+	if capGen.lastReq.References[0].Type != "product_image" || capGen.lastReq.References[0].URL != "https://cdn.example.com/storyboard-grid.png" {
+		t.Fatalf("expected @Image1 to be storyboard grid, got %#v", capGen.lastReq.References[0])
+	}
+	if capGen.lastReq.References[1].Type != "reference_video" || capGen.lastReq.References[2].Type != "voice_audio" {
+		t.Fatalf("expected video & audio refs preserved, got %#v", capGen.lastReq.References)
+	}
+}
+
+func TestCreateGenerationRunSceneImageWithGridAndFallback(t *testing.T) {
+	t.Run("strips scene_image when storyboard grid is active", func(t *testing.T) {
+		store := prompt.NewMemoryStore()
+		ps := prompt.NewServiceWithStore(twoStageFakeLLM{raw: `{
+			"schemaVersion": "2.0",
+			"overview": "o", "visualDirection": "v", "character": "c",
+			"shots": [{"index":1,"startSec":0,"endSec":10,"tag":"HOOK","action":"a","camera":"cam","dialogue":"hi","audio":"au"}]
+		}`}, store)
+		ledger := wallet.NewLedger()
+		_ = ledger.Topup(context.Background(), "u1", 50000, "t1", "k1")
+		capGen := &capturingStubGenerator{}
+		srv := NewWithServices(ps, ledger, capGen, pricing.Config{Version: "test", THBPerSecond: 400})
+		h := srv.Handler()
+
+		plan, err := ps.Generate(context.Background(), "p-scene-grid", llm.PromptRequest{
+			ProductTitle:  "Dress",
+			SceneImageURL: "https://cdn.example.com/cafe.jpg",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan.StoryboardGridURL = "https://cdn.example.com/grid.png"
+		plan.StoryboardGridStatus = domain.StoryboardGridReady
+		if err := store.SavePlan(plan, nil); err != nil {
+			t.Fatal(err)
+		}
+
+		rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p-scene-grid/generation-runs", "u1", map[string]any{
+			"planRevision": 1, "idempotencyKey": "k-sg-1", "resolution": "720p", "aspectRatio": "9:16", "durationSeconds": 10,
+			"references": []map[string]string{
+				{"type": "product_image", "url": "https://img.example.com/p.jpg"},
+				{"type": "scene_image", "url": "https://cdn.example.com/cafe.jpg"},
+				{"type": "voice_audio", "url": "https://aud.example.com/v.wav"},
+			},
+		})
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create run = %d: %s", rec.Code, rec.Body.String())
+		}
+		if len(capGen.lastReq.References) != 2 || capGen.lastReq.References[0].URL != "https://cdn.example.com/grid.png" || capGen.lastReq.References[1].Type != "voice_audio" {
+			t.Fatalf("expected only grid + voice_audio, got %#v", capGen.lastReq.References)
+		}
+	})
+
+	t.Run("inserts scene_image from plan in fallback mode without grid", func(t *testing.T) {
+		store := prompt.NewMemoryStore()
+		ps := prompt.NewServiceWithStore(twoStageFakeLLM{raw: `{
+			"schemaVersion": "2.0",
+			"overview": "o", "visualDirection": "v", "character": "c",
+			"shots": [{"index":1,"startSec":0,"endSec":10,"tag":"HOOK","action":"a","camera":"cam","dialogue":"hi","audio":"au"}]
+		}`}, store)
+		ledger := wallet.NewLedger()
+		_ = ledger.Topup(context.Background(), "u1", 50000, "t1", "k1")
+		capGen := &capturingStubGenerator{}
+		srv := NewWithServices(ps, ledger, capGen, pricing.Config{Version: "test", THBPerSecond: 400})
+		h := srv.Handler()
+
+		if _, err := ps.Generate(context.Background(), "p-scene-fb", llm.PromptRequest{
+			ProductTitle:  "Dress",
+			SceneImageURL: "https://cdn.example.com/cafe.jpg",
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		rec := doJSONWithUser(t, h, http.MethodPost, "/v1/projects/p-scene-fb/generation-runs", "u1", map[string]any{
+			"planRevision": 1, "idempotencyKey": "k-sf-1", "resolution": "720p", "aspectRatio": "9:16", "durationSeconds": 10,
+			"references": []map[string]string{
+				{"type": "product_image", "url": "https://img.example.com/p.jpg"},
+				{"type": "character_image", "url": "https://img.example.com/c.jpg"},
+				{"type": "voice_audio", "url": "https://aud.example.com/v.wav"},
+			},
+		})
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create run = %d: %s", rec.Code, rec.Body.String())
+		}
+		if len(capGen.lastReq.References) != 4 || capGen.lastReq.References[2].Type != "scene_image" || capGen.lastReq.References[2].URL != "https://cdn.example.com/cafe.jpg" {
+			t.Fatalf("expected scene_image inserted after character_image, got %#v", capGen.lastReq.References)
+		}
+	})
 }

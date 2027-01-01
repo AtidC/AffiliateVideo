@@ -1,7 +1,7 @@
 import type { StoryboardScene } from '../videoPromptPlan';
 
 export const MAX_PROMPT_CHARS = 25000;
-export const MAX_PRODUCT_IMAGES = 49;
+export const MAX_PRODUCT_IMAGES = 10;
 export const MAX_TOTAL_IMAGES = 50;
 
 export interface ParsedRefMapping {
@@ -145,11 +145,17 @@ function parseShotBlock(index: number, label: string, range: string, tag: string
 
 function parseRefMappings(body: string): ParsedRefMapping[] {
   const mappings: ParsedRefMapping[] = [];
-  const blocks = body.split(/\n(?=\s*[-*•]?\s*@Image\d+)/i);
+  const blocks = body.split(/\n(?=\s*[-*•]?\s*@(?:Image|Video|Audio)\d+)/i);
   for (const block of blocks) {
-    const codeMatch = block.match(/@Image(\d+)/i);
+    const codeMatch = block.match(/@(Image|Video|Audio)(\d+)/i);
     if (!codeMatch) continue;
-    const code = `@Image${codeMatch[1]}`;
+    const prefix =
+      codeMatch[1].toLowerCase() === 'video'
+        ? '@Video'
+        : codeMatch[1].toLowerCase() === 'audio'
+          ? '@Audio'
+          : '@Image';
+    const code = `${prefix}${codeMatch[2]}`;
     const role = field(block, /^\s*[-*•]?\s*(?:Role|Subject)\s*:\s*(.+)$/im);
     const retain = field(block, /^\s*[-*•]?\s*(?:Retain|Keep)\s*:\s*(.+)$/im);
     const ignore = field(block, /^\s*[-*•]?\s*(?:Ignore|Adjust)\s*:\s*(.+)$/im);

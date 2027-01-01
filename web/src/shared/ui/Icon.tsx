@@ -24,7 +24,9 @@ export type IconName =
   | 'upload'
   | 'download'
   | 'video'
-  | 'eye';
+  | 'eye'
+  | 'mic'
+  | 'logOut';
 
 interface IconProps {
   name: IconName;
@@ -153,6 +155,18 @@ const paths: Record<IconName, React.ReactNode> = {
     <>
       <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z" />
       <circle cx="12" cy="12" r="2.5" />
+    </>
+  ),
+  mic: (
+    <>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" />
+    </>
+  ),
+  logOut: (
+    <>
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+      <path d="m16 17 5-5-5-5M21 12H9" />
     </>
   ),
 };

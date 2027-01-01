@@ -6,6 +6,7 @@ export interface CharacterAssetView {
   ownerId: string;
   name: string;
   sourceUri: string;
+  voiceAudioUri?: string;
   status: string;
   version: number;
   consentVersion?: string;
@@ -18,6 +19,7 @@ export interface CharacterAssetView {
 export interface CreateCharacterInput {
   name: string;
   sourceUri: string;
+  voiceAudioUri?: string;
   consentAccepted: boolean;
   consentVersion: string;
 }
@@ -34,6 +36,7 @@ export async function createCharacter(input: CreateCharacterInput): Promise<Char
   return api.post<CharacterAssetView>('/v1/characters', {
     name: input.name,
     sourceUri: input.sourceUri,
+    ...(input.voiceAudioUri ? { voiceAudioUri: input.voiceAudioUri } : {}),
     consentAccepted: input.consentAccepted,
     consentVersion: input.consentVersion,
   });
@@ -43,11 +46,18 @@ export async function getCharacter(id: string, signal?: AbortSignal): Promise<Ch
   return api.get<CharacterAssetView>(`/v1/characters/${encodeURIComponent(id)}`, signal);
 }
 
-export async function renameCharacter(id: string, name: string): Promise<CharacterAssetView> {
+export async function updateCharacter(
+  id: string,
+  patch: { name?: string; voiceAudioUri?: string },
+): Promise<CharacterAssetView> {
   return api.patch<CharacterAssetView>(
     `/v1/characters/${encodeURIComponent(id)}`,
-    { name },
+    patch,
   );
+}
+
+export async function renameCharacter(id: string, name: string): Promise<CharacterAssetView> {
+  return updateCharacter(id, { name });
 }
 
 export async function deleteCharacter(id: string): Promise<void> {
